@@ -8,15 +8,26 @@ using UnityEngine.TestTools;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
 using static UnityEditor.XR.OpenXR.Features.FeatureHelpersInternal;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEditor.XR.OpenXR.Tests
 {
+    [Category("Level.Unit")]
+    [NUnit.Framework.Property("Covers", "Loader")]
     internal class CustomLoaderTests
     {
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static readonly OpenXRApiVersion s_upgradedVersion = new(
             (ushort)(OpenXRApiVersion.Current.Major + 1),
             (ushort)(OpenXRApiVersion.Current.Minor + 1),
             OpenXRApiVersion.Current.Patch + 1);
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static readonly OpenXRApiVersion s_downgradedVersion = new(
             (ushort)(OpenXRApiVersion.Current.Major - 1),
             (ushort)(OpenXRApiVersion.Current.Minor - 1),
@@ -24,6 +35,9 @@ namespace UnityEditor.XR.OpenXR.Tests
 
         internal class MockFeature : OpenXRFeature { }
 
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static readonly FeatureInfo s_OverrideLoader = new()
         {
             Attribute = new OpenXRFeatureAttribute
@@ -38,6 +52,9 @@ namespace UnityEditor.XR.OpenXR.Tests
             HasLoaderForBuildTarget = true,
         };
 
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static readonly FeatureInfo s_LoaderWithHighVersionHighPriority = new()
         {
             Attribute = new OpenXRFeatureAttribute
@@ -52,6 +69,9 @@ namespace UnityEditor.XR.OpenXR.Tests
             HasLoaderForBuildTarget = true
         };
 
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static readonly FeatureInfo s_LoaderWithHighVersionLowPriority = new()
         {
             Attribute = new OpenXRFeatureAttribute
@@ -66,6 +86,9 @@ namespace UnityEditor.XR.OpenXR.Tests
             HasLoaderForBuildTarget = true
         };
 
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static readonly FeatureInfo s_DowngradedLoader = new()
         {
             Attribute = new OpenXRFeatureAttribute
@@ -80,6 +103,9 @@ namespace UnityEditor.XR.OpenXR.Tests
             HasLoaderForBuildTarget = true
         };
 
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static readonly FeatureInfo s_UpgradedButInactiveLoader = new()
         {
             Attribute = new OpenXRFeatureAttribute
@@ -103,6 +129,8 @@ namespace UnityEditor.XR.OpenXR.Tests
 
 
         [Test]
+        [Description("With no custom loader features registered, no custom loader is reported and the " +
+                     "built-in loader is used.")]
         public void UseDefaultCustomLoader()
         {
             var customLoaderFeatures = new List<FeatureInfo>();
@@ -114,6 +142,8 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Description("A loader feature with no LoaderVersion acts as an override and wins over versioned " +
+                     "loaders regardless of their priority.")]
         public void UseOverrideLoader()
         {
             var customLoaderFeatures = new List<FeatureInfo>()
@@ -131,6 +161,8 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Description("Among custom loaders newer than the built-in one, the highest-priority feature is " +
+                     "selected.")]
         public void UseLoaderWithHighestVersionAndHighPriority()
         {
             var customLoaderFeatures = new List<FeatureInfo>()
@@ -147,6 +179,8 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Description("A custom loader older than the built-in loader is never selected, even when it is the " +
+                     "only candidate.")]
         public void UseDefaultLoaderWhileDowngradedLoaderIsActive()
         {
             var customLoaderFeatures = new List<FeatureInfo>()
@@ -161,6 +195,7 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Description("A newer custom loader whose feature is disabled is never selected.")]
         public void UseDefaultLoaderWhileUpgradedLoaderIsInactive()
         {
             var customLoaderFeatures = new List<FeatureInfo>()
@@ -175,6 +210,8 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Description("Two active override loaders log an error naming both features, since the choice " +
+                     "between them is ambiguous.")]
         public void LogErrorWhenManyOverrideLoadersAreActive()
         {
             var customLoaderFeatures = new List<FeatureInfo>()

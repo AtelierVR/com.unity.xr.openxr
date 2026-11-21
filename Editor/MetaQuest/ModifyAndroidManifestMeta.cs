@@ -13,6 +13,9 @@ using System.Linq;
 #if XR_MGMT_4_4_0_OR_NEWER
 using Unity.XR.Management.AndroidManifest.Editor;
 #endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEditor.XR.OpenXR.Features.MetaQuestSupport
 {
@@ -98,6 +101,21 @@ namespace UnityEditor.XR.OpenXR.Features.MetaQuestSupport
                 }
             };
 
+            // Add AndroidManifest for Quad views
+            if (IsQuadViewsEnabled())
+            {
+                elementsToAdd.Add(new ManifestElement()
+                {
+                    ElementPath = new List<string> { "manifest", "uses-feature"},
+                    Attributes = new Dictionary<string, string>
+                    {
+                        { "name", "com.oculus.feature.QUAD_VIEWS" },
+                        { "required", "true" },
+                        { "version", "1" }
+                    }
+                });
+            }
+
             if (SystemSplashScreen() != null)
             {
                 elementsToAdd.Add(new ManifestElement()
@@ -107,6 +125,19 @@ namespace UnityEditor.XR.OpenXR.Features.MetaQuestSupport
                     {
                         { "name", "com.oculus.ossplash" },
                         { "value", "true" }
+                    }
+                });
+            }
+
+            if (EnableSystemKeyboard())
+            {
+                elementsToAdd.Add(new ManifestElement()
+                {
+                    ElementPath = new List<string> { "manifest", "uses-feature" },
+                    Attributes = new Dictionary<string, string>
+                    {
+                        { "name", "oculus.software.overlay_keyboard" },
+                        { "required", "false" },
                     }
                 });
             }
@@ -195,6 +226,16 @@ namespace UnityEditor.XR.OpenXR.Features.MetaQuestSupport
             return questFeature.systemSplashScreen;
         }
 
+        private static bool EnableSystemKeyboard()
+        {
+            var questFeature = GetFeatureFromSettings<MetaQuestFeature>(BuildTargetGroup.Android);
+
+            if (questFeature == null || !questFeature.enabled)
+                return false;
+
+            return questFeature.enableSystemKeyboard;
+        }
+
         private static bool IsAppTargetingQuestPro()
         {
             var questFeature = GetFeatureFromSettings<MetaQuestFeature>(BuildTargetGroup.Android);
@@ -204,6 +245,20 @@ namespace UnityEditor.XR.OpenXR.Features.MetaQuestSupport
                 .Any();
         }
 
+        private static bool IsQuadViewsEnabled()
+        {
+            // Need to check if FoveatedRenderingFeature is enabled and if Quad Views is selected
+            var foveatedRenderingFeature = GetFeatureFromSettings<FoveatedRenderingFeature>(BuildTargetGroup.Android);
+            var openXRSettings = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android);
+
+            return foveatedRenderingFeature != null && foveatedRenderingFeature.enabled
+                && openXRSettings != null && openXRSettings.foveatedRenderingApi == OpenXRSettings.BackendFovationApi.QuadViews;
+        }
+
+#if LIFECYCLE_APIS_AVAILABLE
+        // Static lookup table populated once at declaration and never mutated.
+        [NoAutoStaticsCleanup]
+#endif
         private static string[] openXREyeTrackingExtensionStrings = { "XR_META_foveation_eye_tracked", "XR_EXT_eye_gaze_interaction" };
 
         private static bool IsEyeTrackingRequired()
@@ -211,9 +266,15 @@ namespace UnityEditor.XR.OpenXR.Features.MetaQuestSupport
             var openXRFeatures = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android).GetFeatures();
             foreach (var feature in openXRFeatures)
             {
+                if (!feature.enabled)
+                    continue;
+
+                // Use GetExtensions() so that features can conditionally suppress eye tracking extensions
+                // (e.g. FoveatedRenderingFeature with UseEyeTracking=false will not return XR_META_foveation_eye_tracked)
+                var extensions = feature.GetExtensions();
                 for (int i = 0; i < openXREyeTrackingExtensionStrings.Length; i++)
                 {
-                    if (feature.enabled && feature.openxrExtensionStrings.Contains(openXREyeTrackingExtensionStrings[i], StringComparison.InvariantCulture))
+                    if (Array.IndexOf(extensions, openXREyeTrackingExtensionStrings[i]) >= 0)
                     {
                         return true;
                     }

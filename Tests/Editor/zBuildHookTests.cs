@@ -11,12 +11,19 @@ using UnityEngine;
 using UnityEngine.XR.Management;
 using UnityEngine.XR.OpenXR.Tests;
 using Assert = UnityEngine.Assertions.Assert;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEditor.XR.OpenXR.Tests
 {
     // If you change this file, be sure to run the "no players" tests on yamato.
     // APV jobs don't include "players" such as standalone, so `BuildMockPlayer()`
     // will fail during APV.  The "no players" job on yamato will catch this.
+    // Level carried as a Property, not a Category: every test here is [Explicit], and a
+    // Level.Build category sweep would count as an explicit match and run them.
+    [NUnit.Framework.Property("PyramidLevel", "Build")]
+    [NUnit.Framework.Property("Covers", "BuildPipeline")]
     class zBuildHookTests : OpenXRLoaderSetup
     {
         internal static BuildReport BuildMockPlayer()
@@ -32,14 +39,25 @@ namespace UnityEditor.XR.OpenXR.Tests
             opts.targetGroup = BuildTargetGroup.Standalone;
             opts.locationPathName = "mocktest/mocktest.exe";
 
+            // Note: LogAssert requires an active test log scope, so this must be called from
+            // within a test body (not from EditorApplication.delayCall or similar deferred callbacks).
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
-            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, opts.target);
-            var report = BuildPipeline.BuildPlayer(opts);
-            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
-            return report;
+            try
+            {
+                EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, opts.target);
+                return BuildPipeline.BuildPlayer(opts);
+            }
+            finally
+            {
+                UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
+            }
         }
 
         [Test]
+        [Category("BuildUnitTest"), Explicit]
+        [Description("Building a mock player invokes OnPreprocessBuildExt and OnPostprocessBuildExt on the " +
+                     "feature's build hooks; the build result itself is asserted only on the OpenXR Yamato " +
+                     "lanes.")]
         public void PrePostCallbacksAreReceived()
         {
             bool preprocessCalled = false;
@@ -72,7 +90,10 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
-        [Ignore("This test is ignored temporarily because it is failed on U6.5.")]
+        [Timeout(800000)]
+        [Category("BuildUnitTest"), Explicit]
+        [Description("With the Mock Runtime feature disabled, a player build invokes none of its build " +
+                     "hooks.")]
         public void NoBuildCallbacksFeatureDisabled()
         {
             bool preprocessCalled = false;
@@ -101,6 +122,9 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Category("BuildUnitTest"), Explicit]
+        [Description("With the OpenXR loader removed from XR Management, a player build invokes no OpenXR " +
+                     "feature build hooks.")]
         public void NoBuildCallbacksOpenXRDisabled()
         {
             bool preprocessCalled = false;
@@ -131,6 +155,9 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Category("BuildUnitTest"), Explicit]
+        [Description("Boot-config values set in OnProcessBootConfigExt are readable in OnPostprocessBuildExt " +
+                     "and are cleaned out of the user build settings once the build finishes.")]
         public void VerifyBootConfigWrite()
         {
             bool preprocessCalled = false;
@@ -173,6 +200,9 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Category("BuildUnitTest"), Explicit]
+        [Description("A player built with the OpenXR loader active ships the openxr_loader/UnityOpenXR " +
+                     "native library, and one built with the loader removed does not.")]
         public void VerifyBuildOutputLibraries()
         {
             var resultWithOpenXR = BuildMockPlayer();
@@ -190,6 +220,9 @@ namespace UnityEditor.XR.OpenXR.Tests
         }
 
         [Test]
+        [Category("BuildUnitTest"), Explicit]
+        [Description("A player build still succeeds after com.unity.analytics is removed from the project; " +
+                     "asserted only on the OpenXR Yamato lanes.")]
         public void VerifyBuildWithoutAnalytics()
         {
             var packageName = "com.unity.analytics";
@@ -203,6 +236,9 @@ namespace UnityEditor.XR.OpenXR.Tests
 
         internal class BuildCallbacks : OpenXRFeatureBuildHooks
         {
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             [NonSerialized] internal static Func<string, object, bool> TestCallback = (methodName, param) => true;
 
             public override int callbackOrder => 1;
@@ -231,6 +267,9 @@ namespace UnityEditor.XR.OpenXR.Tests
 
         internal class BootConfigTests : OpenXRFeatureBuildHooks
         {
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             [NonSerialized] internal static Func<string, object, bool> TestCallback = (methodName, param) => true;
 
             public override int callbackOrder => 1;
@@ -239,6 +278,9 @@ namespace UnityEditor.XR.OpenXR.Tests
             // For this test, we want to ensure that the last run actually cleans up any settings that we've
             // stored into the boot settings of the EditorUserBuildSettings. We need the last run BuildReport
             // in order to check the EditorUserBuildSettings.
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             private static BuildReport s_lastRunBuildReport;
 
             protected override void OnPreprocessBuildExt(BuildReport report)

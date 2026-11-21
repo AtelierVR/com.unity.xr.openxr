@@ -24,7 +24,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
     /// </summary>
 #if UNITY_EDITOR
     [UnityEditor.XR.OpenXR.Features.OpenXRFeature(UiName = "Hand Interaction Poses",
-        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.WSA, BuildTargetGroup.Android},
+        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.Android},
         Company = "Unity",
         Desc = "Add hand common interaction poses feature, if enabled, four additional commonly used poses will be supported.",
         DocumentationLink = Constants.k_DocumentationManualURL + "features/handcommonposesinteraction.html",
@@ -40,9 +40,9 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         public const string featureId = "com.unity.openxr.feature.input.handinteractionposes";
 
         /// <summary>
-        /// A flag to mark this hand interaction feature is potentially additive.
+        /// A flag to mark that this hand interaction feature is additive.
         /// </summary>
-        internal override bool IsAdditive => true;
+        protected internal override bool IsAdditive => true;
 
         /// <summary>
         ///  An interaction feature that supports commonly used hand poses for hand interactions across motion controller and hand tracking devices.
@@ -63,16 +63,16 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             /// <summary>
             /// A <see cref="PoseControl"/> that represents the <see cref="HandCommonPosesInteraction.poke"/> OpenXR binding.
             /// </summary>
-            [Preserve, InputControl(offset = 0)]
+            [Preserve, InputControl(offset = 0, usage = "Poke")]
             public PoseControl pokePose { get; private set; }
             /// <summary>
             /// A <see cref="PoseControl"/> that represents the <see cref="HandCommonPosesInteraction.pinch"/> OpenXR binding.
             /// </summary>
-            [Preserve, InputControl(offset = 0)]
+            [Preserve, InputControl(offset = 0, usage = "Pinch")]
             public PoseControl pinchPose { get; private set; }
 
             /// <summary>
-            /// Internal call used to assign controls to the the correct element.
+            /// Internal call used to assign controls to the correct element.
             /// </summary>
             protected override void FinishSetup()
             {
@@ -116,6 +116,10 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         public const string extensionString = "XR_EXT_hand_interaction";
 
 #if UNITY_EDITOR
+        internal static bool IsIncompatibleProfile(OpenXRFeature feature) =>
+            feature is EyeGazeInteraction ||
+            feature is AndroidMouseInteractionProfile;
+
         protected internal override void GetValidationChecks(List<OpenXRFeature.ValidationRule> results, BuildTargetGroup target)
         {
             results.Add( new ValidationRule(this){
@@ -128,19 +132,19 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                     if (null == settings)
                         return false;
 
-                    bool handCommonPosesFeatureEnabled = false;
+                    bool thisFeatureEnabled = false;
                     bool otherNonAdditiveInteractionFeatureEnabled = false;
                     foreach (var feature in settings.GetFeatures<OpenXRInteractionFeature>())
                     {
                         if (feature.enabled)
                         {
                             if (feature is HandCommonPosesInteraction)
-                                handCommonPosesFeatureEnabled = true;
-                            else if (!(feature as OpenXRInteractionFeature).IsAdditive && !(feature is EyeGazeInteraction))
+                                thisFeatureEnabled = true;
+                            else if (!((OpenXRInteractionFeature)feature).IsAdditive && !IsIncompatibleProfile(feature))
                                 otherNonAdditiveInteractionFeatureEnabled = true;
                         }
                     }
-                    return handCommonPosesFeatureEnabled && otherNonAdditiveInteractionFeatureEnabled;
+                    return thisFeatureEnabled && otherNonAdditiveInteractionFeatureEnabled;
                 },
                 fixIt = () => SettingsService.OpenProjectSettings("Project/XR Plug-in Management/OpenXR"),
                 fixItAutomatic = false,
@@ -154,10 +158,18 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// <inheritdoc/>
         protected internal override bool OnInstanceCreate(ulong instance)
         {
+            // no-op; we want to delay the call to base.OnInstanceCreate() until OnExtensionsReady().
+            return true;
+        }
+
+        /// <inheritdoc/>
+        protected internal override bool OnExtensionsReady(ulong instance)
+        {
             // Requires hand tracking extension
-            if (!OpenXRRuntime.IsExtensionEnabled(extensionString))
+            if (!OpenXRRuntime.IsSystemExtensionEnabled(extensionString))
                 return false;
 
+            // calling OnInstanceCreate here is intentional; the operation simply happens at a slightly later time.
             return base.OnInstanceCreate(instance);
         }
 
@@ -271,12 +283,16 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                         },
                         isAdditive = true
                     },
-                    //Poke Pose
+                    // Poke Pose
                     new ActionConfig()
                     {
                         name = "PokePose",
                         localizedName = "Poke Pose",
                         type = ActionType.Pose,
+                        usages = new List<string>()
+                        {
+                            "Poke"
+                        },
                         bindings = new List<ActionBinding>()
                         {
                             new ActionBinding()
@@ -287,12 +303,16 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                         },
                         isAdditive = true
                     },
-                    //Pinch Pose
+                    // Pinch Pose
                     new ActionConfig()
                     {
                         name = "PinchPose",
                         localizedName = "Pinch Pose",
                         type = ActionType.Pose,
+                        usages = new List<string>()
+                        {
+                            "Pinch"
+                        },
                         bindings = new List<ActionBinding>()
                         {
                             new ActionBinding()
@@ -308,8 +328,15 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             AddActionMap(actionMap);
         }
 
-        //Process additive actions: add additional supported additive actions to existing controller or hand interaction profiles
-        internal override void AddAdditiveActions(List<OpenXRInteractionFeature.ActionMapConfig> actionMaps, ActionMapConfig additiveMap)
+        /// <summary>
+        /// Adds common hand pose actions grip pose, aim poise, poke pose and pinch pose to existing enabled hand profiles when this feature is enabled.
+        /// </summary>
+        /// <remarks>
+        /// When this profile is enabled in the OpenXR settings, this function is called automatically during feature initialization.
+        /// </remarks>
+        /// <param name="actionMaps">The set of action maps from all enabled non-additive interaction profiles that can be augmented.</param>
+        /// <param name="additiveMap">Hand Common Poses interaction feature's additive map containing the extra Hand Common Poses bindings to append.</param>
+        protected internal override void AddAdditiveActions(List<OpenXRInteractionFeature.ActionMapConfig> actionMaps, ActionMapConfig additiveMap)
         {
             foreach (var actionMap in actionMaps)
             {

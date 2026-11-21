@@ -1,5 +1,6 @@
 {
     "name": "Unity.XR.OpenXR.Features.ConformanceAutomation",
+    "rootNamespace": "UnityEngine.XR.OpenXR.Features.ConformanceAutomation",
     "references": [
         "GUID:4847341ff46394e83bb78fbd0652937e"
     ],
@@ -10,6 +11,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "Unity",
+            "expression": "6000.5.0a9",
+            "define": "LIFECYCLE_APIS_AVAILABLE"
+        }
+    ],
     "noEngineReferences": false
 }

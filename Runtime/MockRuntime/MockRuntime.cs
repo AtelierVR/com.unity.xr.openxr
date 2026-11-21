@@ -12,6 +12,9 @@ using UnityEditor;
 using UnityEditor.XR.OpenXR.Features;
 using UnityEditor.Build;
 #endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 [assembly: InternalsVisibleTo("Unity.XR.OpenXR.Tests")]
 [assembly: InternalsVisibleTo("Unity.XR.OpenXR.Editor.Tests")]
@@ -26,7 +29,7 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
         BuildTargetGroups = new[] {BuildTargetGroup.Standalone, BuildTargetGroup.Android},
         Company = "Unity",
         Desc = "Mock runtime extension for automated testing.",
-        DocumentationLink = Constants.k_DocumentationURL,
+        DocumentationLink = Constants.k_DocumentationManualURL + "mock-environment.html",
 #if !OPENXR_USE_KHRONOS_LOADER
         CustomRuntimeLoaderBuildTargets = new[] { BuildTarget.StandaloneWindows64, BuildTarget.StandaloneOSX, BuildTarget.Android },
 #endif
@@ -83,13 +86,41 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
         /// <param name="result">The XrResult of the function.</param>
         public delegate void AfterFunctionDelegate(string functionName, XrResult result);
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Already explicitly cleared by ClearFunctionCallbacks(), called from OnInstanceDestroy; opt out
+        // to keep behavior identical to older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         static Dictionary<string, AfterFunctionDelegate> s_AfterFunctionCallbacks;
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         static Dictionary<string, BeforeFunctionDelegate> s_BeforeFunctionCallbacks;
 
         /// <summary>
         /// Subscribe delegates to ScriptEvents.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        // Already explicitly cleared by ResetDefaults(); opt out to keep behavior identical to older
+        // Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         public static event ScriptEventDelegate onScriptEvent;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly ScriptEventDelegate s_ReceiveScriptEventDelegate = ReceiveScriptEvent;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly BeforeFunctionDelegate s_BeforeFunctionDelegate = BeforeFunctionCallback;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly AfterFunctionDelegate s_AfterFunctionDelegate = AfterFunctionCallback;
 
         /// <summary>
         /// The feature id string. This is used to give the feature a well known id for reference.
@@ -99,6 +130,7 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
         /// <summary>
         /// Don't fail to build if there are validation errors.
         /// </summary>
+        [Tooltip("Don't fail to build if there are validation errors.")]
         public bool ignoreValidationErrors;
 
         /// <summary>
@@ -163,8 +195,8 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
             }
 
             MockRuntime_RegisterFunctionCallbacks(
-                s_BeforeFunctionCallbacks != null ? BeforeFunctionCallback : null,
-                s_AfterFunctionCallbacks != null ? AfterFunctionCallback : null);
+                s_BeforeFunctionCallbacks != null ? s_BeforeFunctionDelegate : null,
+                s_AfterFunctionCallbacks != null ? s_AfterFunctionDelegate : null);
         }
 
         /// <summary>
@@ -266,6 +298,11 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
 
         public ulong XrSession { get; private set; } = 0ul;
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Deliberate test-configuration flag that controls whether callbacks survive an instance
+        // restart; must not be silently reset on Play mode entry.
+        [NoAutoStaticsCleanup]
+#endif
         static bool s_KeepFunctionCallbacks;
 
         internal static bool KeepFunctionCallbacks
@@ -318,7 +355,7 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
             if (result)
                 XrInstance = xrInstance;
 
-            Internal_RegisterScriptEventCallback(ReceiveScriptEvent);
+            Internal_RegisterScriptEventCallback(s_ReceiveScriptEventDelegate);
 
             return result;
         }
@@ -634,6 +671,17 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
         [DllImport(extLib, EntryPoint = "MockRuntime_PerformanceSettings_GetPerformanceLevelHint")]
         internal static extern PerformanceLevelHint PerformanceSettings_GetPerformanceLevelHint(PerformanceDomain domain);
 
+        // This function is timing-sensitive and must be called when the runtime is loaded, but before startup queries
+        // on IsSystemExtensionEnabled begin. Therefore, the preferred option is to wrap it with:
+        //
+        // MockRuntime.SetFunctionCallback(
+        //     "xrCreateInstance"
+        //     null,
+        //     (_, _) => MockRuntime_AndroidEnumerateSystemExtensionProperties_SetSystemExtensionEnabled(...));
+        //
+        [DllImport(extLib, EntryPoint = "MockRuntime_AndroidEnumerateSystemExtensionProperties_SetSystemExtensionEnabled")]
+        internal static extern void AndroidEnumerateSystemExtensionProperties_SetSystemExtensionEnabled(string extName, [MarshalAs(UnmanagedType.I1)] bool enabled);
+
 #if UNITY_EDITOR
         static void UseGenericLoaderAndroid()
         {
@@ -641,7 +689,7 @@ namespace UnityEngine.XR.OpenXR.Features.Mock
             defines += ";OPENXR_USE_KHRONOS_LOADER";
             PlayerSettings.SetScriptingDefineSymbols(NamedBuildTarget.Android, defines);
 
-#if UNITY_2023_1_OR_NEWER
+#if UNITY_6000_0_OR_NEWER
             // Use GameActivity if possible so we have test coverage there.
             // No JNI on main thread when GameActivity is selected.
             PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.GameActivity;

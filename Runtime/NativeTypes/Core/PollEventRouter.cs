@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AOT;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEngine.XR.OpenXR.NativeTypes
 {
@@ -21,9 +24,29 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
     /// </summary>
     public static class PollEventRouter
     {
+#if LIFECYCLE_APIS_AVAILABLE
+        // These collections are already explicitly cleared in ClearAllState (below) whenever the OpenXR
+        // loader deinitializes, so opt out of Unity's automatic statics-cleanup rather than have it also
+        // manage them on Play mode entry/exit. This keeps behavior identical to older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         static readonly HashSet<XrPollEventCallback> s_SubscribersToAllEvents = new();
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         static readonly Dictionary<XrStructureType, HashSet<XrPollEventCallback>> s_TypedEventSubscribers = new();
         static int numSubscribersToEventReceived => s_SubscribersToAllEvents.Count + s_TypedEventSubscribers.Count;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly unsafe XrPollEventCallback s_OnXrPollEvent = OnXrPollEvent;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly unsafe IntPtr s_XrPollEventCallback =
+            Marshal.GetFunctionPointerForDelegate(s_OnXrPollEvent);
 
         static void RegisterNativeCallback()
         {
@@ -44,9 +67,6 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
             s_TypedEventSubscribers.Clear();
             Internal_UnregisterPollEventCallback();
         }
-
-        static readonly unsafe IntPtr s_XrPollEventCallback =
-            Marshal.GetFunctionPointerForDelegate((XrPollEventCallback)OnXrPollEvent);
 
         [MonoPInvokeCallback(typeof(XrPollEventCallback))]
         static unsafe void OnXrPollEvent(XrEventDataBaseHeader* eventData)
@@ -113,10 +133,13 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         /// </remarks>
         public static bool TrySubscribeToEventType(XrStructureType eventType, XrPollEventCallback callback)
         {
-            if (!s_TypedEventSubscribers.ContainsKey(eventType))
-                s_TypedEventSubscribers.Add(eventType, new HashSet<XrPollEventCallback>());
+            if (!s_TypedEventSubscribers.TryGetValue(eventType, out var callbacks))
+            {
+                callbacks = new HashSet<XrPollEventCallback>();
+                s_TypedEventSubscribers.Add(eventType, callbacks);
+            }
 
-            var isSuccess = s_TypedEventSubscribers[eventType].Add(callback);
+            var isSuccess = callbacks.Add(callback);
             if (!isSuccess)
                 return false;
 

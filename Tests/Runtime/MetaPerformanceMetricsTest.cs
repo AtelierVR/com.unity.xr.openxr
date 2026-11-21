@@ -7,6 +7,9 @@ using ProviderXRStats = UnityEngine.XR.Provider.XRStats;
 
 namespace UnityEngine.XR.OpenXR.Tests
 {
+    [Category("Level.Integration")]
+    [NUnit.Framework.Property("Covers", "MetaQuest")]
+    [NUnit.Framework.Property("Covers", "Statistics")]
     class MetaPerformanceMetricsTests : OpenXRLoaderSetup
     {
         static readonly string kAppCPUFrametimeStr = "/perfmetrics_meta/app/cpu_frametime";
@@ -125,6 +128,9 @@ namespace UnityEngine.XR.OpenXR.Tests
         }
 
         [UnityTest]
+        [Description("Every XR_META_performance_metrics counter seeded by the runtime surfaces through " +
+                     "XRStats under its Unity stat name, with GPU frame times converted from milliseconds " +
+                     "to seconds.")]
         public IEnumerator TestAllMetrics()
         {
             base.InitializeAndStart();
@@ -175,7 +181,20 @@ namespace UnityEngine.XR.OpenXR.Tests
                         ProviderXRStats.TryGetStat(displays[0], unityStatString, out var stat),
                         "did not get stat for " + unityStatString
                     );
-                    Assert.That(stat, Is.EqualTo((float)i).Within(0.001));
+
+                    // The native plugin converts GPU frame time from OpenXR milliseconds to seconds
+                    // for these function-based stats, which Unity's IUnityXRStats display subsystem
+                    // contract requires to be in seconds (unlike the raw perfmetrics.* stat equivalents).
+                    bool isMillisecondsToSecondsStat =
+                        unityStatString == kUnityStatsAppGpuTimeFunc ||
+                        unityStatString == kUnityStatsCompositorGpuTimeFunc;
+                    float expectedValue = isMillisecondsToSecondsStat ? (float)i / 1000.0f : (float)i;
+
+                    // Use a tight tolerance for ms→s converted stats: the seeded values increase by
+                    // 0.001 per frame (i/1000), so a tolerance of 0.001 would pass even if the stat
+                    // returned the previous frame's value rather than the current one.
+                    float tolerance = isMillisecondsToSecondsStat ? 1e-5f : 0.001f;
+                    Assert.That(stat, Is.EqualTo(expectedValue).Within(tolerance));
                 }
             }
         }

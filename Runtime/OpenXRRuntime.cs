@@ -1,5 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEngine.XR.OpenXR
 {
@@ -46,11 +49,34 @@ namespace UnityEngine.XR.OpenXR
         }
 
         /// <summary>
-        /// Describes whether the OpenXR Extension with the given name is enabled.
+        /// Describes whether the OpenXR Extension with the given name is enabled for the current runtime.
         /// </summary>
         /// <param name="extensionName">Name of the extension</param>
         /// <returns>True if the extension matching the given name is enabled, false otherwise</returns>
         public static bool IsExtensionEnabled(string extensionName) => Internal_IsExtensionEnabled(extensionName);
+
+        /// <summary>
+        /// Describes whether the OpenXR Extension with the given name is supported by the current
+        /// physical system configuration.
+        /// Requires a valid System ID; calling before OnSystemChanged will throw InvalidOperationException.
+        /// </summary>
+        /// <param name="extensionName">Name of the extension</param>
+        /// <returns>True if the extension matching the given name is supported, false otherwise</returns>
+        public static bool IsSystemExtensionEnabled(string extensionName)
+        {
+            if (!Internal_SystemReady())
+            {
+                throw new InvalidOperationException("IsSystemExtensionEnabled requires a valid System ID");
+            }
+            return Internal_IsSystemExtensionEnabled(extensionName);
+        }
+
+        /// <summary>
+        /// Queries if the OpenXR extension was requested. The extension may or may not be enabled.
+        /// </summary>
+        /// <param name="extensionName">Name of the OpenXR extension</param>
+        /// <returns>True if the OpenXR plugin requested the extension to the runtime. False otherwise.</returns>
+        internal static bool IsExtensionRequested(string extensionName) => Internal_IsExtensionRequested(extensionName);
 
         /// <summary>
         /// Convenience overload to add logging capabilities to `OnInstanceCreate`.
@@ -111,6 +137,11 @@ namespace UnityEngine.XR.OpenXR
         ///
         /// Return true and the quit process will continue.  Return false and the quit process will cancel.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        // Opt out to keep behavior identical to older Unity versions; subscribers are expected to
+        // unsubscribe themselves (see ClearEvents for the test-only bulk clear).
+        [NoAutoStaticsCleanup]
+#endif
         public static event Func<bool> wantsToQuit;
 
         /// <summary>
@@ -120,6 +151,9 @@ namespace UnityEngine.XR.OpenXR
         /// Return true and the restart process will continue.  Return false and the XR loader will be
         /// unloaded and the quit process will begin.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         public static event Func<bool> wantsToRestart;
 
         /// <summary>
@@ -128,14 +162,8 @@ namespace UnityEngine.XR.OpenXR
         /// </summary>
         public static bool retryInitializationOnFormFactorErrors
         {
-            get
-            {
-                return Internal_GetSoftRestartLoopAtInitialization();
-            }
-            set
-            {
-                Internal_SetSoftRestartLoopAtInitialization(value);
-            }
+            get { return Internal_GetSoftRestartLoopAtInitialization(); }
+            set { Internal_SetSoftRestartLoopAtInitialization(value); }
         }
 
         /// <summary>
@@ -168,18 +196,20 @@ namespace UnityEngine.XR.OpenXR
         internal static void ClearEvents()
         {
             if (wantsToQuit != null)
-                foreach (Func<bool> f in wantsToQuit.GetInvocationList()) wantsToQuit -= f;
+                foreach (Func<bool> f in wantsToQuit.GetInvocationList())
+                    wantsToQuit -= f;
 
             if (wantsToRestart != null)
-                foreach (Func<bool> f in wantsToRestart.GetInvocationList()) wantsToRestart -= f;
+                foreach (Func<bool> f in wantsToRestart.GetInvocationList())
+                    wantsToRestart -= f;
 
             wantsToQuit = null;
             wantsToRestart = null;
         }
-
 #endif
 
         internal static bool ShouldQuit() => InvokeEvent(wantsToQuit);
+
         internal static bool ShouldRestart() => InvokeEvent(wantsToRestart);
 
         const string LibraryName = "UnityOpenXR";
@@ -203,6 +233,14 @@ namespace UnityEngine.XR.OpenXR
         [DllImport(LibraryName, EntryPoint = "unity_ext_IsExtensionEnabled")]
         [return: MarshalAs(UnmanagedType.U1)]
         static extern bool Internal_IsExtensionEnabled(string extensionName);
+
+        [DllImport(LibraryName, EntryPoint = "unity_ext_IsSystemExtensionEnabled")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        static extern bool Internal_IsSystemExtensionEnabled(string extensionName);
+
+        [DllImport(LibraryName, EntryPoint = "unity_ext_IsExtensionRequested")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        static extern bool Internal_IsExtensionRequested(string extensionName);
 
         [DllImport(LibraryName, EntryPoint = "unity_ext_GetExtensionVersion")]
         static extern uint Internal_GetExtensionVersion(string extensionName);
@@ -255,6 +293,10 @@ namespace UnityEngine.XR.OpenXR
         [DllImport(LibraryName, EntryPoint = "session_GetLastError", CharSet = CharSet.Ansi)]
         [return: MarshalAs(UnmanagedType.U1)]
         static extern bool Internal_GetLastError(out IntPtr error);
+
+        [DllImport(LibraryName, EntryPoint = "session_SystemReady")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        static extern bool Internal_SystemReady();
 
         /// <summary>
         /// Returns the last error message that was issued in the native code

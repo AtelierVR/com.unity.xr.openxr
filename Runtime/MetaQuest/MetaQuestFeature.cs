@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using UnityEditor;
 using UnityEngine.Serialization;
 
@@ -119,28 +118,16 @@ namespace UnityEngine.XR.OpenXR.Features.MetaQuestSupport
         }
 
         /// <summary>
-        /// Different APIs to use in the backend.
-        /// On Built-in Render Pipeline, only Legacy will be used.
-        /// On Scriptable Render Pipelines, it is highly recommended to use the SRPFoveation API. More textures will use FDM with the SRPFoveation API.
-        /// </summary>
-        [SerializeField, FormerlySerializedAs("foveatedRenderingApi"), Tooltip("On Scriptable Render Pipelines, it is highly recommended to use the SRPFoveation API. More textures will use FDM with the SRPFoveation API.")]
-        OpenXRSettings.BackendFovationApi m_foveatedRenderingApi = OpenXRSettings.BackendFovationApi.Legacy;
-
-        internal OpenXRSettings.BackendFovationApi foveatedRenderingApi
-        {
-            get => m_foveatedRenderingApi;
-            set
-            {
-                m_foveatedRenderingApi = value;
-                EditorUtility.SetDirty(this);
-            }
-        }
-
-        /// <summary>
         /// Uses a PNG in the Assets folder as the system splash screen image. If set, the OS will display the system splash screen as a high quality compositor layer as soon as the app is starting to launch until the app submits the first frame.
         /// </summary>
         [SerializeField, Tooltip("Uses a PNG in the Assets folder as the system splash screen image. If set, the OS will display the system splash screen as a high quality compositor layer as soon as the app is starting to launch until the app submits the first frame.")]
         public Texture2D systemSplashScreen;
+
+        /// <summary>
+        /// Enables the on-screen system keyboard. Disable this if you wish to use a custom software keyboard.
+        /// </summary>
+        [SerializeField, Tooltip("Enables the on-screen system keyboard. Disable this if you wish to use a custom software keyboard.")]
+        public bool enableSystemKeyboard = false;
 
         [SerializeField, FormerlySerializedAs("optimizeBufferDiscards"), Tooltip("Optimization that allows 4x MSAA textures to be memoryless on Vulkan")]
         bool m_optimizeBufferDiscards = true;
@@ -301,9 +288,6 @@ namespace UnityEngine.XR.OpenXR.Features.MetaQuestSupport
             openXrSettings.symmetricProjection = symmetricProjection;
             openXrSettings.optimizeBufferDiscards = optimizeBufferDiscards;
             openXrSettings.spacewarpMotionVectorTextureFormat = spacewarpMotionVectorTextureFormat;
-#if UNITY_2023_2_OR_NEWER
-            openXrSettings.foveatedRenderingApi = foveatedRenderingApi;
-#endif
 #if UNITY_6000_1_OR_NEWER
             openXrSettings.multiviewRenderRegionsOptimizationMode = multiviewRenderRegionsOptimizationMode;
 #endif
@@ -621,22 +605,6 @@ namespace UnityEngine.XR.OpenXR.Features.MetaQuestSupport
 
                     new ValidationRule(this)
                     {
-                        message = "Only Legacy Foveated Rendering API usage is possible on Built-in Render Pipeline",
-                        checkPredicate = () =>
-                        {
-                            return GraphicsSettings.defaultRenderPipeline != null || foveatedRenderingApi == OpenXRSettings.BackendFovationApi.Legacy;
-                        },
-                        fixIt = () =>
-                        {
-                            foveatedRenderingApi = OpenXRSettings.BackendFovationApi.Legacy;
-                        },
-                        error = true,
-                        fixItAutomatic = true,
-                        fixItMessage = "Set Foveated Rendering API to Legacy"
-                    },
-
-                    new ValidationRule(this)
-                    {
                         message = "Symmetric Projection is only available on Quest 2 or higher",
                         checkPredicate = () =>
                         {
@@ -780,7 +748,6 @@ namespace UnityEngine.XR.OpenXR.Features.MetaQuestSupport
 
                             UserBuildSettings.linkTimeOptimization = Unity.Android.Types.AndroidLinkTimeOptimization.Thin;
                         },
-                        fixItAutomatic = false,
                     }
 #endif
             };

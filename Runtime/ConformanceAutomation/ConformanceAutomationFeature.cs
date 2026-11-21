@@ -4,6 +4,9 @@ using UnityEngine.XR.OpenXR.NativeTypes;
 #if UNITY_EDITOR
 using UnityEditor.XR.OpenXR.Features;
 #endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEngine.XR.OpenXR.Features.ConformanceAutomation
 {
@@ -14,7 +17,7 @@ namespace UnityEngine.XR.OpenXR.Features.ConformanceAutomation
 #if UNITY_EDITOR
     [OpenXRFeature(UiName = "Conformance Automation",
         Hidden = true,
-        BuildTargetGroups = new[] {UnityEditor.BuildTargetGroup.Standalone, UnityEditor.BuildTargetGroup.Android, UnityEditor.BuildTargetGroup.WSA },
+        BuildTargetGroups = new[] {UnityEditor.BuildTargetGroup.Standalone, UnityEditor.BuildTargetGroup.Android },
         Company = "Unity",
         Desc = "The XR_EXT_conformance_automation allows conformance test and runtime developers to provide hints to the underlying runtime as to what input the test is expecting. This enables runtime authors to automate the testing of their runtime conformance.",
         DocumentationLink = Constants.k_DocumentationURL,
@@ -29,7 +32,15 @@ namespace UnityEngine.XR.OpenXR.Features.ConformanceAutomation
         /// </summary>
         public const string featureId = "com.unity.openxr.feature.conformance";
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Already explicitly reset to 0 in OnInstanceDestroy/OnSessionDestroy; opt out to keep behavior
+        // identical to older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         private static ulong xrInstance = 0ul;
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static ulong xrSession = 0ul;
 
         /// <inheritdoc/>

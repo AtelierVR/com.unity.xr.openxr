@@ -10,6 +10,9 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 #if XR_COMPOSITION_LAYERS
 using UnityEngine.XR.OpenXR.Features.CompositionLayers;
 #endif
@@ -27,10 +30,25 @@ namespace UnityEditor.XR.OpenXR
         const string K_openXrLoaderLibName = "openxr_loader";
         const string K_unsupportedLoaderNameChar = ".";
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Editor-only cached validation state; unrelated to Play mode sessions, so opt out to keep behavior
+        // identical to older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         private static bool isValidationMessagePrinted = false;
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static bool isValidPath = false;
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         private static string invalidPath = "";
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Static lookup table populated once at declaration and never mutated.
+        [NoAutoStaticsCleanup]
+#endif
         static readonly OpenXRFeature.ValidationRule[] BuiltinValidationRules =
         {
             new()
@@ -103,7 +121,7 @@ namespace UnityEditor.XR.OpenXR
 
                             return manager.activeLoaders.OfType<OpenXRLoader>().Any();
                         })
-#if UNITY_2023_1_OR_NEWER
+#if UNITY_6000_0_OR_NEWER
                         .Any(buildTarget => PlayerSettings.GetGraphicsAPIs(buildTarget).Any(g => g == GraphicsDeviceType.OpenGLES3));
 #else
                         // Keeping OpenGL ES 2 support for 2022 and older versions.
@@ -166,14 +184,14 @@ namespace UnityEditor.XR.OpenXR
             },
             new()
             {
-                message = "Only arm64 or x86_x64 is supported on Android with OpenXR.  Other architectures are not supported.",
-                checkPredicate = () => (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android) || ((PlayerSettings.Android.targetArchitectures & (~(AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64))) == 0) && (PlayerSettings.Android.targetArchitectures != AndroidArchitecture.None),
+                message = "Only arm64 is supported on Android with OpenXR.  Other architectures are not supported.",
+                checkPredicate = () => (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android) || ((PlayerSettings.Android.targetArchitectures & ~AndroidArchitecture.ARM64) == 0) && (PlayerSettings.Android.targetArchitectures != AndroidArchitecture.None),
                 fixIt = () =>
                 {
                     PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
                     PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
                 },
-                fixItMessage = "Change android build to arm64 or x86_64 and enable il2cpp.",
+                fixItMessage = "Change android build to arm64 and enable il2cpp.",
                 error = true,
                 buildTargetGroup = BuildTargetGroup.Android,
             },
@@ -223,16 +241,6 @@ namespace UnityEditor.XR.OpenXR
                 buildTargetGroup = BuildTargetGroup.Standalone,
             },
 #endif // ENABLE_INPUT_SYSTEM
-#if UNITY_RENDER_PIPELINES_UNIVERSAL
-            new() {
-                message = "[Optional] Enabling URP upscaling decreases performance significantly because it is currently not supported by XR. Please disable it by setting Upscaling Filter to Automatic in the Universal Render Pipeline Asset.",
-                checkPredicate = URPUpscalingValidationPredicate,
-                fixIt = URPUpscalingFix,
-                fixItMessage = "URP upscaling has been disabled by setting the Upscaling Filter to Automatic in the Universal Render Pipeline Asset.",
-                error = false,
-                errorEnteringPlaymode = false,
-            },
-#endif
             new()
             {
                 message = "[Optional] Switch to use InputSystem.XR.PoseControl instead of OpenXR.Input.PoseControl, which will be deprecated in a future release.",
@@ -263,18 +271,6 @@ namespace UnityEditor.XR.OpenXR
                 error = false,
                 errorEnteringPlaymode = false,
             },
-            new()
-            {
-                message = "[Optional] Soft shadows can negatively impact performance on HoloLens, disabling soft shadows is recommended",
-                checkPredicate = SoftShadowValidationPredicate,
-                fixItMessage =
-@"When using the Built-In Render Pipeline, enable hard shadows only.
-
-When using the Universal Render Pipeline, open the Render Pipeline Asset in Editor for modification.",
-                fixIt = SoftShadowFixItButtonPress,
-                error = false,
-                buildTargetGroup = BuildTargetGroup.WSA
-            },
 #if XR_COMPOSITION_LAYERS
             new()
             {
@@ -292,23 +288,15 @@ When using the Universal Render Pipeline, open the Render Pipeline Asset in Edit
                     var feature = settings.GetFeature<OpenXRCompositionLayersFeature>();
                     feature.enabled = true;
                 },
-                error = true,
+                error = false,
             },
-#endif
-
-#if UNITY_6000_1_OR_NEWER
-            new()
-            {
-                message = MagicLeapDeprecationMessage,
-                checkPredicate = () =>
-                {
-                    return !ExistsMagicLeapOpenXRFeaturesEnabledForBuildTarget(EditorUserBuildSettings.selectedBuildTargetGroup) || !IsMagicLeapAndroidArchitectureSupportEnabled();
-                },
-                fixItMessage = "This validation rule cannot be fixed and is intended to warn developers that from Unity 6.3, the Magic Leap (x86_64) target will be limited to existing projects only."
-            }
 #endif
         };
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Scratch buffer refilled by GetAllValidationIssues on every call.
+        [NoAutoStaticsCleanup]
+#endif
         static readonly List<OpenXRFeature.ValidationRule> CachedValidationList = new(BuiltinValidationRules.Length);
 
         internal static void EnableInputSystemPoseControlDefine()
@@ -323,7 +311,7 @@ When using the Universal Render Pipeline, open the Render Pipeline Asset in Edit
 
         static void AddDefineToBuildTarget(string defineName)
         {
-            NamedBuildTarget[] targets = { NamedBuildTarget.Android, NamedBuildTarget.Standalone, NamedBuildTarget.WindowsStoreApps };
+            NamedBuildTarget[] targets = { NamedBuildTarget.Android, NamedBuildTarget.Standalone };
             for (var index = 0; index < targets.Length; index++)
             {
                 var defines = PlayerSettings.GetScriptingDefineSymbols(targets[index]);
@@ -486,7 +474,8 @@ When using the Universal Render Pipeline, open the Render Pipeline Asset in Edit
             issues.Clear();
             foreach (var validation in CachedValidationList)
             {
-                if (!validation.checkPredicate?.Invoke() ?? false)
+                bool featureEnabled = validation.feature != null && validation.feature.enabled;
+                if (featureEnabled && (!validation.checkPredicate?.Invoke() ?? false))
                 {
                     issues.Add(validation);
                 }
@@ -568,22 +557,6 @@ When using the Universal Render Pipeline, open the Render Pipeline Asset in Edit
             return true;
         }
 
-        static bool URPUpscalingValidationPredicate()
-        {
-            RenderPipelineAsset currentRenderPipelineAsset = GraphicsSettings.currentRenderPipeline;
-            if (currentRenderPipelineAsset == null)
-            {
-                return false;
-            }
-#if UNITY_RENDER_PIPELINES_UNIVERSAL
-            UniversalRenderPipelineAsset urpAsset = currentRenderPipelineAsset as UniversalRenderPipelineAsset;
-            if (urpAsset != null) {
-                return urpAsset.upscalingFilter == UpscalingFilterSelection.Auto;
-            }
-#endif
-            return false;
-        }
-
         static void SoftShadowFixItButtonPress()
         {
             RenderPipelineAsset currentRenderPipelineAsset = GraphicsSettings.currentRenderPipeline;
@@ -611,90 +584,6 @@ When using the Universal Render Pipeline, open the Render Pipeline Asset in Edit
 #endif // UNITY_RENDER_PIPELINES_UNIVERSAL
             Debug.LogWarning("Unable to disable soft shadows.");
         }
-
-        static void URPUpscalingFix()
-        {
-            RenderPipelineAsset currentRenderPipelineAsset = GraphicsSettings.currentRenderPipeline;
-            // If current render pipeline is Built-In Render Pipeline
-            if (currentRenderPipelineAsset == null)
-            {
-                Debug.LogWarning("No Render Pipeline Asset was found. Please assign a Default Render Pipeline Asset in the Graphics settings or assign a Render Pipeline Asset in the active Quality level.");
-                return;
-            }
-#if UNITY_RENDER_PIPELINES_UNIVERSAL
-            UniversalRenderPipelineAsset urpAsset = currentRenderPipelineAsset as UniversalRenderPipelineAsset;
-            if (urpAsset != null)
-            {
-#if UNITY_6000_3_OR_NEWER
-                var urpAssetID = urpAsset.GetEntityId();
-#else
-                var urpAssetID = urpAsset.GetInstanceID();
-#endif
-                if (AssetDatabase.CanOpenAssetInEditor(urpAssetID))
-                {
-                    AssetDatabase.OpenAsset(urpAssetID);
-                    urpAsset.upscalingFilter = UpscalingFilterSelection.Auto;
-                }
-                else
-                    Debug.LogWarning("Unable to open URP asset in Editor.");
-                return;
-            }
-#endif // UNITY_RENDER_PIPELINES_UNIVERSAL
-            Debug.LogWarning("Unable to disable URP upscaling.");
-        }
-
-#if UNITY_6000_1_OR_NEWER
-        const string MagicLeapDeprecationMessage = "From Unity 6.3, the Magic Leap (x86_64) target will be limited to existing projects only.";
-
-        static bool ExistsMagicLeapOpenXRFeaturesEnabledForBuildTarget(BuildTargetGroup buildTargetGroup)
-        {
-            var magicLeapFeatureId = "magicleap";
-            var openXrSettings = OpenXRSettings.GetSettingsForBuildTargetGroup(buildTargetGroup);
-            foreach (var feature in openXrSettings?.features)
-            {
-                if (feature != null && feature.enabled && (feature.name.ToLower().Contains(magicLeapFeatureId) || feature.featureIdInternal.ToLower().Contains(magicLeapFeatureId)))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        static bool IsMagicLeapAndroidArchitectureSupportEnabled()
-        {
-            return EditorUserBuildSettings.selectedBuildTargetGroup == BuildTargetGroup.Android
-                && PlayerSettings.Android.targetArchitectures.HasFlag(AndroidArchitecture.X86_64);
-        }
-#endif
-
-#if UNITY_6000_3_OR_NEWER
-        [PostProcessBuild(1)]
-        static void OnPostprocessBuildMagicLeapDeprecation(BuildTarget target, string pathToBuiltProject)
-        {
-            BuildTargetGroup buildTargetGroup = BuildTargetGroup.Unknown;
-            switch (target)
-            {
-                case BuildTarget.StandaloneLinux64:
-                case BuildTarget.StandaloneOSX:
-                case BuildTarget.StandaloneWindows:
-                case BuildTarget.StandaloneWindows64:
-                    buildTargetGroup = BuildTargetGroup.Standalone;
-                    break;
-
-                case BuildTarget.Android:
-                    buildTargetGroup = BuildTargetGroup.Android;
-                    break;
-            }
-
-            if (buildTargetGroup != BuildTargetGroup.Standalone && buildTargetGroup != BuildTargetGroup.Android)
-                return;
-
-            if (!ExistsMagicLeapOpenXRFeaturesEnabledForBuildTarget(buildTargetGroup))
-                return;
-
-            Debug.LogWarning(MagicLeapDeprecationMessage);
-        }
-#endif
     }
 }
 #endif

@@ -15,6 +15,9 @@ using UnityEngine.XR.OpenXR.NativeTypes;
 #if UNITY_VIDEO
 using UnityEngine.Video;
 #endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEngine.XR.OpenXR.CompositionLayers
 {
@@ -105,7 +108,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// <summary>
         /// Container for grouping render information for each composition layer.
         /// </summary>
-        class LayerRenderInfo
+        internal class LayerRenderInfo
         {
             public Dictionary<uint, SwapchainImageInfo> SwapchainImageInfos = new();
             public Texture Texture;
@@ -116,9 +119,49 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
 
             public uint RenderTextureId;
 
+            public bool HasAcquiredImage;
+
+            public uint SwapchainMipCount;
+
+            public MipMapWriteMode MipMapMode;
+
             public bool IsActiveLayer;
 
             public bool IsNewTexture;
+
+            public bool IsDynamic;
+
+            // A static layer is settled once the runtime hands it an image it has already written: every image the
+            // compositor can show holds the current content, so the layer stops acquiring images.
+            public bool IsSettled;
+
+            public bool NeedsSwapchainImage(bool requiresContinuousWrite) => requiresContinuousWrite || !IsSettled;
+
+            // Records the image acquired this frame and returns whether it must be written. Continuous layers write
+            // every image; a static layer writes each image once and settles when an already-written one comes back.
+            public bool RecordAcquiredImage(RenderTexture renderTexture, bool requiresContinuousWrite)
+            {
+                if (!SwapchainImageInfos.TryGetValue(RenderTextureId, out var swapchainImageInfo))
+                {
+                    swapchainImageInfo = new SwapchainImageInfo { RenderTexture = renderTexture };
+                    SwapchainImageInfos.Add(RenderTextureId, swapchainImageInfo);
+                }
+
+                if (!requiresContinuousWrite && swapchainImageInfo.IsWritten)
+                {
+                    IsSettled = true;
+                    return false;
+                }
+
+                swapchainImageInfo.IsWritten = true;
+                return true;
+            }
+
+            public void InvalidateSwapchainImages()
+            {
+                SwapchainImageInfos.Clear();
+                IsSettled = false;
+            }
 
             public class SwapchainImageInfo
             {
@@ -135,7 +178,28 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// <summary>
         /// Singleton instance of this specific handler.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         protected static OpenXRCustomLayerHandler<T> Instance;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly OpenXRLayerUtility.RenderTextureIdCallbackDelegate
+            s_OnRenderTextureIdIdCallback = OnRenderTextureIdIdCallback;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly OpenXRLayerUtility.SwapchainCallbackDelegate
+            s_OnCreatedSwapchainCallback = OnCreatedSwapchainCallback;
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly OpenXRLayerUtility.StereoSwapchainCallbackDelegate
+            s_OnCreatedStereoSwapchainCallback = OnCreatedStereoSwapchainCallback;
 
         /// <summary>
         /// Deinitializes this instance of <c>OpenXRCustomLayerHandler&lt;T&gt;</c>.
@@ -180,7 +244,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// ]]>
         /// </code>
         /// </example>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
         /// that was just created.</param>
         /// <param name="swapchainCreateInfo"> An <c>XrSwapchainCreateInfo</c> object created and initialized by the concrete implementation of this method.</param>
         /// <returns> A bool indicating success or failure.</returns>
@@ -245,7 +309,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// ]]>
         /// </code>
         /// </example>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
         /// that was just created.</param>
         /// <param name="swapchainOutput"> Information regarding the swapchain that was created for this layer,
         /// such as the associated swapchain handle.</param>
@@ -289,7 +353,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// ]]>
         /// </code>
         /// </example>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition
         /// layer that was modified.</param>
         /// <param name="nativeLayer"> A reference to the native OpenXR structure of the composition layer that was modified.
         /// The concrete implementation of this method should update the values of the structure as appropriate.</param>
@@ -297,7 +361,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         protected abstract bool ModifyNativeLayer(CompositionLayerManager.LayerInfo layerInfo, ref T nativeLayer);
 
         /// <summary>
-        /// Mapping of instance ids and native layer structs to help determine what layers are currently set to be active.
+        /// Mapping of unique ids and native layer structs to help determine what layers are currently set to be active.
         /// </summary>
         protected Dictionary<int, T> m_nativeLayers = new();
 
@@ -307,9 +371,9 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// </summary>
         protected ConcurrentQueue<Action> actionsForMainThread = new();
 
-        bool isRegisteredOnBeforeRender;
         Dictionary<int, LayerRenderInfo> m_RenderInfos = new();
         Dictionary<int, CompositionLayerManager.LayerInfo> m_LayerInfos = new();
+
         NativeArray<T> m_ActiveNativeLayers;
         NativeArray<int> m_ActiveNativeLayerOrders;
         int m_ActiveNativeLayerCount;
@@ -331,6 +395,8 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
                     action();
             }
 
+            WriteActiveLayerTextures();
+
             unsafe
             {
                 if (m_ActiveNativeLayerCount > 0 && CompositionLayerManager.Instance != null)
@@ -349,59 +415,66 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// <see cref="OpenXRLayerProvider"/> when a new layer has been created.
         /// This implementation triggers the creation of a swapchain before the actual native layer struct is created.
         /// </summary>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
         /// being created.</param>
         public void CreateLayer(CompositionLayerManager.LayerInfo layerInfo)
         {
-            if (!isRegisteredOnBeforeRender)
-            {
-                Application.onBeforeRender += OnBeforeRender;
-                isRegisteredOnBeforeRender = true;
-            }
-
             CreateSwapchainAsync(layerInfo);
         }
 
-        void OnBeforeRender()
+        static bool RequiresContinuousWrite(LayerRenderInfo layerRenderInfo)
         {
-            foreach(var container in m_RenderInfos.Values)
+            var isVideo = false;
+#if UNITY_VIDEO
+            isVideo = layerRenderInfo.VideoPlayer != null && layerRenderInfo.VideoPlayer.enabled;
+#endif
+            return layerRenderInfo.IsNewTexture || isVideo || layerRenderInfo.Texture is RenderTexture || layerRenderInfo.IsDynamic;
+        }
+
+        bool NeedsSwapchainImage(int layerId)
+        {
+            if (!m_RenderInfos.TryGetValue(layerId, out var layerRenderInfo))
             {
-                if (!container.IsActiveLayer)
+                return true;
+            }
+
+            return layerRenderInfo.NeedsSwapchainImage(RequiresContinuousWrite(layerRenderInfo));
+        }
+
+        void WriteActiveLayerTextures()
+        {
+            foreach(var layerRenderInfo in m_RenderInfos.Values)
+            {
+                if (!layerRenderInfo.IsActiveLayer)
                     continue;
 
-                var renderTexture = OpenXRLayerUtility.FindRenderTexture(container.RenderTextureId);
+                WriteAcquiredImage(layerRenderInfo);
 
-                LayerRenderInfo.SwapchainImageInfo swapchainImageInfo;
-                if (!container.SwapchainImageInfos.ContainsKey(container.RenderTextureId))
-                {
-                    swapchainImageInfo = new LayerRenderInfo.SwapchainImageInfo
-                    {
-                        RenderTexture = renderTexture, IsWritten = false
-                    };
-                    container.SwapchainImageInfos.Add(container.RenderTextureId, swapchainImageInfo);
-                }
+                // Consumes the flag which is safe as this runs from OnUpdate, after the SetActiveLayer pass, so a re-activated layer won't miss its first write.
+                layerRenderInfo.IsActiveLayer = false;
+            }
+        }
 
-                swapchainImageInfo = container.SwapchainImageInfos[container.RenderTextureId];
+        // Only the image acquired for this frame is writable; an ID from an earlier frame was already released by the native side.
+        // A frame with no usable image records nothing, so a static layer keeps requesting until a write lands.
+        static void WriteAcquiredImage(LayerRenderInfo layerRenderInfo)
+        {
+            if (!layerRenderInfo.HasAcquiredImage)
+            {
+                return;
+            }
 
-                var isVideo = false;
-#if UNITY_VIDEO
-                isVideo = container.VideoPlayer != null && container.VideoPlayer.enabled;
-#endif
-                var isRenderTexture = container.Texture is RenderTexture;
+            layerRenderInfo.HasAcquiredImage = false;
 
-                // Layers that have a new texture or have video or are a RenderTexture must always have their swapchain image written to.
-                if (container.IsNewTexture || isVideo || isRenderTexture)
-                {
-                    OpenXRLayerUtility.WriteToRenderTexture(container.Texture, renderTexture);
-                    swapchainImageInfo.IsWritten = true;
-                }
+            var renderTexture = OpenXRLayerUtility.FindRenderTexture(layerRenderInfo.RenderTextureId);
+            if (renderTexture == null)
+            {
+                return;
+            }
 
-                // For all other layers only write to the swapchain image if it has not already been written.
-                else if (!swapchainImageInfo.IsWritten)
-                {
-                    OpenXRLayerUtility.WriteToRenderTexture(container.Texture, renderTexture);
-                    swapchainImageInfo.IsWritten = true;
-                }
+            if (layerRenderInfo.RecordAcquiredImage(renderTexture, RequiresContinuousWrite(layerRenderInfo)))
+            {
+                OpenXRLayerUtility.WriteToRenderTexture(layerRenderInfo.Texture, renderTexture, layerRenderInfo.MipMapMode);
             }
         }
 
@@ -412,7 +485,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// <see cref="ModifyNativeLayer(CompositionLayerManager.LayerInfo, ref T)"/>
         /// by sending a reference to the native layer struct.
         /// </summary>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
         /// that was modified.</param>
         public virtual void ModifyLayer(CompositionLayerManager.LayerInfo layerInfo)
         {
@@ -437,10 +510,14 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// Implements the <see cref="OpenXRLayerProvider.ILayerHandler"/> method that is called by the
         /// <see cref="OpenXRLayerProvider"/> when a layer is destroyed or disabled.
         /// </summary>
-        /// <param name="removedLayerId"> The instance id of the CompositionLayer component that was removed.</param>
+        /// <param name="removedLayerId"> The unique id of the CompositionLayer component that was removed.</param>
         public virtual void RemoveLayer(int removedLayerId)
         {
             OpenXRLayerUtility.ReleaseSwapchain(removedLayerId);
+            if (m_LayerInfos.ContainsKey(removedLayerId))
+            {
+                OpenXRLayerUtility.RemoveActiveLayer(m_LayerInfos[removedLayerId].Layer.Order);
+            }
             m_nativeLayers.Remove(removedLayerId);
             m_LayerInfos.Remove(removedLayerId);
             m_RenderInfos.Remove(removedLayerId);
@@ -450,7 +527,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// Implements the <see cref="OpenXRLayerProvider.ILayerHandler"/> method that is called by the
         /// <see cref="OpenXRLayerProvider"/> when a layer is considered to be currently active.
         /// </summary>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
         /// being set to active.</param>
         public virtual void SetActiveLayer(CompositionLayerManager.LayerInfo layerInfo)
         {
@@ -499,12 +576,6 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
                 m_ActiveNativeLayers.Dispose();
             if (m_ActiveNativeLayerOrders.IsCreated)
                 m_ActiveNativeLayerOrders.Dispose();
-
-            if (isRegisteredOnBeforeRender)
-            {
-                Application.onBeforeRender -= OnBeforeRender;
-                isRegisteredOnBeforeRender = false;
-            }
         }
 
         /// <summary>
@@ -514,7 +585,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// The static <see cref="OnCreatedSwapchainCallback(int, ulong)"/> method is passed as a callback and invoked when
         /// the swapchain has been created.
         /// </summary>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
         /// that was just created.</param>
         protected virtual void CreateSwapchainAsync(CompositionLayerManager.LayerInfo layerInfo)
         {
@@ -525,13 +596,13 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
 
             if (swapChainInfo.isStereo)
                 OpenXRLayerUtility.CreateStereoSwapchain(
-                    layerInfo.Id, swapChainInfo.nativeStruct, OnCreatedStereoSwapchainCallback);
+                    layerInfo.Id, swapChainInfo.nativeStruct, s_OnCreatedStereoSwapchainCallback);
             else
                 OpenXRLayerUtility.CreateSwapchain(
                     layerInfo.Id,
                     swapChainInfo.nativeStruct,
                     swapChainInfo.isExternalSurface,
-                    OnCreatedSwapchainCallback);
+                    s_OnCreatedSwapchainCallback);
         }
 
         /// <summary>
@@ -539,7 +610,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// and asks this subclass to create the native layer struct by invoking
         /// <see cref="CreateNativeLayer(CompositionLayerManager.LayerInfo, SwapchainCreatedOutput, out T)"/>.
         /// </summary>
-        /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+        /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
         /// that was just created.</param>
         /// <param name="swapchainOutput"> Information regarding the swapchain that was created for this layer, such as
         /// the associated swapchain handle.</param>
@@ -556,27 +627,32 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         }
 
         /// <summary>
-        /// Ensures that the native arrays are of the same size as the m_nativeLayers map.
+        /// Ensures that the native arrays are large enough to hold all layers, including
+        /// the worst case where every layer is stereo (requiring two slots each).
         /// </summary>
         protected virtual void ResizeNativeArrays()
         {
+            int required = m_nativeLayers.Count * 2;
+            if (required < m_ActiveNativeLayerCount + 1)
+                required = m_ActiveNativeLayerCount + 1;
+
             if (!m_ActiveNativeLayers.IsCreated && !m_ActiveNativeLayerOrders.IsCreated)
             {
-                m_ActiveNativeLayers = new NativeArray<T>(m_nativeLayers.Count, Allocator.Persistent);
-                m_ActiveNativeLayerOrders = new NativeArray<int>(m_nativeLayers.Count, Allocator.Persistent);
+                m_ActiveNativeLayers = new NativeArray<T>(required, Allocator.Persistent);
+                m_ActiveNativeLayerOrders = new NativeArray<int>(required, Allocator.Persistent);
                 return;
             }
 
             Assertions.Assert.AreEqual(m_ActiveNativeLayers.Length, m_ActiveNativeLayerOrders.Length);
 
-            if (m_ActiveNativeLayers.Length < m_nativeLayers.Count)
+            if (m_ActiveNativeLayers.Length < required)
             {
-                var newLayerArray = new NativeArray<T>(m_nativeLayers.Count, Allocator.Persistent);
+                var newLayerArray = new NativeArray<T>(required, Allocator.Persistent);
                 NativeArray<T>.Copy(m_ActiveNativeLayers, newLayerArray, m_ActiveNativeLayers.Length);
                 m_ActiveNativeLayers.Dispose();
                 m_ActiveNativeLayers = newLayerArray;
 
-                var newOrderArray = new NativeArray<int>(m_nativeLayers.Count, Allocator.Persistent);
+                var newOrderArray = new NativeArray<int>(required, Allocator.Persistent);
                 NativeArray<int>.Copy(m_ActiveNativeLayerOrders, newOrderArray, m_ActiveNativeLayerOrders.Length);
                 m_ActiveNativeLayerOrders.Dispose();
                 m_ActiveNativeLayerOrders = newOrderArray;
@@ -584,10 +660,94 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         }
 
         /// <summary>
+        /// Appends a native layer entry to the active arrays. Used by stereo layer handlers
+        /// to add the right-eye layer after the base class has added the left-eye layer.
+        /// </summary>
+        /// <param name="nativeLayer">The native layer struct to append.</param>
+        /// <param name="order">The sort order for the layer.</param>
+        protected void AppendActiveNativeLayer(T nativeLayer, int order)
+        {
+            m_ActiveNativeLayers[m_ActiveNativeLayerCount] = nativeLayer;
+            m_ActiveNativeLayerOrders[m_ActiveNativeLayerCount] = order;
+            ++m_ActiveNativeLayerCount;
+        }
+
+        /// <summary>
+        /// Validates texture dimensions and updates render info tracking. If the source texture
+        /// has changed dimensions, the swapchain is torn down and recreated.
+        /// </summary>
+        /// <param name="layerInfo">Container for the unique id and CompositionLayer component of the composition
+        /// layer that is active.</param>
+        /// <param name="texturesExtension">The textures extension to validate dimensions against.</param>
+        /// <returns>True if the layer is valid and ready, false if a swapchain recreation was triggered.</returns>
+        protected bool ValidateAndUpdateRenderInfo(CompositionLayerManager.LayerInfo layerInfo, TexturesExtension texturesExtension)
+        {
+            if (texturesExtension == null
+                || texturesExtension.LeftTexture == null
+                || texturesExtension.sourceTexture == TexturesExtension.SourceTextureEnum.AndroidSurface)
+                return true;
+
+            if (m_RenderInfos.TryGetValue(layerInfo.Id, out var layerRenderInfo))
+            {
+                layerRenderInfo.IsNewTexture = layerRenderInfo.Texture != texturesExtension.LeftTexture;
+
+                var mipCount = OpenXRLayerUtility.GetSwapchainMipCount(texturesExtension);
+
+                bool dimensionsChanged = layerRenderInfo.IsNewTexture
+                    && (layerRenderInfo.Texture.width != texturesExtension.LeftTexture.width
+                        || layerRenderInfo.Texture.height != texturesExtension.LeftTexture.height);
+
+                if (dimensionsChanged || mipCount != layerRenderInfo.SwapchainMipCount)
+                {
+                    RemoveLayer(layerInfo.Id);
+                    CreateSwapchainAsync(layerInfo);
+                    return false;
+                }
+
+                if (layerRenderInfo.IsNewTexture)
+                {
+                    layerRenderInfo.Texture = texturesExtension.LeftTexture;
+#if UNITY_VIDEO
+                    layerRenderInfo.VideoPlayer = layerInfo.Layer.GetComponent<VideoPlayer>();
+#endif
+                    layerRenderInfo.MeshCollider = layerInfo.Layer.GetComponent<MeshCollider>();
+                    layerRenderInfo.InvalidateSwapchainImages();
+                }
+            }
+            else
+            {
+                var newLayerRenderInfo = new LayerRenderInfo
+                {
+                    Texture = texturesExtension.LeftTexture,
+                    SwapchainMipCount = OpenXRLayerUtility.GetSwapchainMipCount(texturesExtension),
+#if UNITY_VIDEO
+                    VideoPlayer = layerInfo.Layer.GetComponent<VideoPlayer>(),
+#endif
+                    MeshCollider = layerInfo.Layer.GetComponent<MeshCollider>()
+                };
+
+                m_RenderInfos.Add(layerInfo.Id, newLayerRenderInfo);
+            }
+
+#if XR_COMPOSITION_LAYERS_2_6_OR_GREATER
+            m_RenderInfos[layerInfo.Id].IsDynamic = texturesExtension.IsDynamic;
+#endif
+            var mipMapMode = OpenXRLayerUtility.GetMipMapWriteMode(texturesExtension);
+            if (m_RenderInfos[layerInfo.Id].MipMapMode != mipMapMode)
+            {
+                m_RenderInfos[layerInfo.Id].InvalidateSwapchainImages();
+            }
+
+            m_RenderInfos[layerInfo.Id].MipMapMode = mipMapMode;
+            m_RenderInfos[layerInfo.Id].IsActiveLayer = true;
+            return true;
+        }
+
+        /// <summary>
         /// Override this method to modify a native composition layer struct in response to when it is active.
         /// An active composition layer will invoke this every frame.
         /// </summary>
-        /// <param name="layerInfo">Container for the instance id and CompositionLayer component of the composition
+        /// <param name="layerInfo">Container for the unique id and CompositionLayer component of the composition
         /// layer that is active.</param>
         /// <param name="nativeLayer">A reference to the native OpenXR structure of the composition layer that is active.</param>
         /// <returns>Bool indicating success or failure.
@@ -595,54 +755,13 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         protected virtual bool ActiveNativeLayer(CompositionLayerManager.LayerInfo layerInfo, ref T nativeLayer)
         {
             var texturesExtension = layerInfo.Layer.GetComponent<TexturesExtension>();
-            if (texturesExtension == null
-                || texturesExtension.LeftTexture == null
-                || texturesExtension.sourceTexture == TexturesExtension.SourceTextureEnum.AndroidSurface)
-                return true;
+            if (!ValidateAndUpdateRenderInfo(layerInfo, texturesExtension))
+                return false;
 
-            if (m_RenderInfos.TryGetValue(layerInfo.Id, out var container))
+            if (NeedsSwapchainImage(layerInfo.Id))
             {
-                container.IsNewTexture = container.Texture != texturesExtension.LeftTexture;
-
-                if (container.IsNewTexture)
-                {
-                    // If we have a new texture with different dimensions then we need to release the current swapchain and create another.
-                    // This is an async procedure that also creates a new native layer object.
-                    if (container.Texture.width != texturesExtension.LeftTexture.width
-                        || container.Texture.height != texturesExtension.LeftTexture.height)
-                    {
-                        RemoveLayer(layerInfo.Id);
-                        CreateSwapchainAsync(layerInfo);
-                        return false;
-                    }
-                    else
-                    {
-                        container.Texture = texturesExtension.LeftTexture;
-                    }
-#if UNITY_VIDEO
-                    container.VideoPlayer = layerInfo.Layer.GetComponent<VideoPlayer>();
-#endif
-                    container.MeshCollider = layerInfo.Layer.GetComponent<MeshCollider>();
-                    container.SwapchainImageInfos.Clear();
-                }
+                OpenXRLayerUtility.RequestRenderTextureId(layerInfo.Id, s_OnRenderTextureIdIdCallback);
             }
-            else
-            {
-                var layerRenderInfo = new LayerRenderInfo
-                {
-                    Texture = texturesExtension.LeftTexture,
-#if UNITY_VIDEO
-                    VideoPlayer = layerInfo.Layer.GetComponent<VideoPlayer>(),
-#endif
-                    MeshCollider = layerInfo.Layer.GetComponent<MeshCollider>()
-                };
-
-                m_RenderInfos.Add(layerInfo.Id, layerRenderInfo);
-            }
-
-            m_RenderInfos[layerInfo.Id].IsActiveLayer = true;
-
-            OpenXRLayerUtility.RequestRenderTextureId(layerInfo.Id, OnRenderTextureIdIdCallback);
 
             return true;
         }
@@ -653,9 +772,10 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
             if (Instance == null)
                 return;
 
-            if (Instance.m_RenderInfos.TryGetValue(layerId, out _))
+            if (Instance.m_RenderInfos.TryGetValue(layerId, out var layerRenderInfo))
             {
-                Instance.m_RenderInfos[layerId].RenderTextureId = texId;
+                layerRenderInfo.RenderTextureId = texId;
+                layerRenderInfo.HasAcquiredImage = texId != 0;
             }
         }
 
@@ -664,8 +784,11 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         {
             Instance?.actionsForMainThread.Enqueue(() =>
             {
+                if (Instance == null || !Instance.m_LayerInfos.TryGetValue(layerId, out var layerInfo))
+                    return;
+
                 Instance.OnCreatedSwapchain(
-                    Instance.m_LayerInfos[layerId],
+                    layerInfo,
                     new SwapchainCreatedOutput { handle = swapchainHandle });
             });
         }
@@ -675,8 +798,11 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         {
             Instance?.actionsForMainThread.Enqueue(() =>
             {
+                if (Instance == null || !Instance.m_LayerInfos.TryGetValue(layerId, out var layerInfo))
+                    return;
+
                 Instance.OnCreatedSwapchain(
-                    Instance.m_LayerInfos[layerId],
+                    layerInfo,
                     new SwapchainCreatedOutput
                     {
                         handle = swapchainHandleLeft, secondStereoHandle = swapchainHandleRight

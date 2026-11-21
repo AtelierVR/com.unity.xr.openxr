@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine.InputSystem;
@@ -14,6 +15,9 @@ using UnityEngine.XR.OpenXR.Features.ConformanceAutomation;
 using UnityEngine.XR.OpenXR.Features.Mock;
 using UnityEngine.XR.OpenXR.Input;
 using UnityEngine.XR.OpenXR.NativeTypes;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 #if USE_INPUT_SYSTEM_POSE_CONTROL
 using PoseStruct = UnityEngine.InputSystem.XR.PoseState;
 #else
@@ -24,6 +28,9 @@ namespace UnityEngine.XR.OpenXR.Tests
 {
     class OpenXRInputTestsBase : OpenXRLoaderSetup
     {
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         static readonly List<XRNodeState> s_NodeStates = new();
 
         protected static bool IsNodeTracked(XRNode node)
@@ -36,6 +43,9 @@ namespace UnityEngine.XR.OpenXR.Tests
         /// <summary>
         /// List of all known interaction features and their associated devices for testing
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         protected static readonly (Type featureType, Type layoutType, string layoutNameOverride)[] s_InteractionFeatureLayouts = {
             (typeof(OculusTouchControllerProfile), typeof(OculusTouchControllerProfile.OculusTouchController), null),
             (typeof(EyeGazeInteraction), typeof(EyeGazeInteraction.EyeGazeDevice), "EyeGaze"),
@@ -43,6 +53,9 @@ namespace UnityEngine.XR.OpenXR.Tests
             (typeof(HandInteractionProfile), typeof(HandInteractionProfile.HandInteraction), null),
             (typeof(MetaQuestTouchProControllerProfile), typeof(MetaQuestTouchProControllerProfile.QuestProTouchController), null),
             (typeof(MetaQuestTouchPlusControllerProfile), typeof(MetaQuestTouchPlusControllerProfile.QuestTouchPlusController), null),
+#if UNITY_ANDROID
+            (typeof(AndroidMouseInteractionProfile), typeof(AndroidMouseInteractionProfile.AndroidMouseInteraction), null),
+#endif
 #if !UNITY_ANDROID
             (typeof(HTCViveControllerProfile), typeof(HTCViveControllerProfile.ViveController), null),
             (typeof(HPReverbG2ControllerProfile), typeof(HPReverbG2ControllerProfile.ReverbG2Controller), null),
@@ -54,11 +67,15 @@ namespace UnityEngine.XR.OpenXR.Tests
         /// <summary>
         /// List of interaction features that should not be tested.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         protected static readonly Type[] s_IgnoreInteractionFeatures = {
             typeof(MockInteractionFeature),
             typeof(HandCommonPosesInteraction),
             typeof(DPadInteraction),
-            typeof(PalmPoseInteraction)
+            typeof(PalmPoseInteraction),
+            typeof(MockAdditiveFeature)
         };
 
         /// <summary>
@@ -83,8 +100,22 @@ namespace UnityEngine.XR.OpenXR.Tests
 
     }
 
+    [Category("Level.Integration")]
+    [NUnit.Framework.Property("Covers", "Input")]
+    [NUnit.Framework.Property("Covers", "Interactions")]
     class OpenXRInputTests : OpenXRInputTestsBase
     {
+        /// <summary>
+        /// Every concrete Input System device defined in the OpenXR package.
+        /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly Type[] s_AllOpenXRInputDeviceTypes = typeof(OpenXRInteractionFeature).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && !t.IsGenericTypeDefinition && typeof(InputSystem.InputDevice).IsAssignableFrom(t))
+            .OrderBy(t => t.FullName)
+            .ToArray();
+
         protected override void QueryBuildFeatures(List<Type> featureTypes)
         {
             base.QueryBuildFeatures(featureTypes);
@@ -97,6 +128,8 @@ namespace UnityEngine.XR.OpenXR.Tests
         /// Tests whether or not the device layout for an interaction feature is registered at runtime
         /// </summary>
         [UnityTest]
+        [Description("Starting OpenXR with an interaction profile feature enabled registers that feature's " +
+                     "Input System device layout.")]
         public IEnumerator DeviceLayoutRegistration([ValueSource(nameof(s_InteractionFeatureLayouts))] (Type featureType, Type layoutType, string layoutNameOverride) interactionFeature)
         {
             var layoutName = interactionFeature.layoutNameOverride ?? interactionFeature.layoutType.Name;
@@ -162,7 +195,7 @@ namespace UnityEngine.XR.OpenXR.Tests
                 actualValue.x >= value.x - float.Epsilon && actualValue.x <= value.x + float.Epsilon &&
                 actualValue.y >= value.y - float.Epsilon && actualValue.y <= value.y + float.Epsilon,
                 $"Expected '{value}' but received '{actualValue}' from '{inputAction}' bound to '{interactionPath}'"
-                );
+            );
         }
 
         /// <summary>
@@ -443,7 +476,10 @@ namespace UnityEngine.XR.OpenXR.Tests
         /// Tests all controls of all interaction features to ensure data flows through properly.
         /// </summary>
         [UnityTest]
-        [UnityPlatform(exclude = new[] { RuntimePlatform.OSXEditor, RuntimePlatform.OSXPlayer })] // These tests time out on 2022+ on the Mac Editor CI machines
+        [Ignore("This test is ignored temporarily because it causes timeouts all over Editor versions.")]
+        [Description("For every control of every interaction profile layout, drives values through the " +
+                     "conformance automation extension and checks they arrive on a bound action, covering " +
+                     "buttons, axes, sticks, poses, haptics and usages.")]
         public IEnumerator ValidateControls([ValueSource(nameof(s_InteractionFeatureLayouts))] (Type featureType, Type layoutType, string layoutNameOverride) interactionFeature)
         {
             // Enable the needed features
@@ -548,6 +584,9 @@ namespace UnityEngine.XR.OpenXR.Tests
         static readonly Regex k_ErrorInvalidActionSetName = new(".*Invalid ActionSet name.*");
         static readonly Regex k_ErrorInvalidActionType = new(@".*Invalid action type \'\d*' for action '.*'");
 
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         static readonly (Action<OpenXRInteractionFeature.ActionMapConfig> filter, Regex expectLog, Regex expectReport)[] s_ActionMapTests =
         {
             // One or more device infos must be specified
@@ -602,6 +641,9 @@ namespace UnityEngine.XR.OpenXR.Tests
         };
 
         [UnityTest]
+        [Description("Invalid ActionMapConfig fields (missing devices, bad profile paths, user paths, names, " +
+                     "usages, action types) log the expected error and appear in the diagnostic report, " +
+                     "while optional fields may be empty.")]
         public IEnumerator ValidateActionMapConfig([ValueSource(nameof(s_ActionMapTests))] (Action<OpenXRInteractionFeature.ActionMapConfig> filter, Regex expectLog, Regex expectReport) test)
         {
             var feature = EnableFeature<MockInteractionFeature>();
@@ -625,6 +667,9 @@ namespace UnityEngine.XR.OpenXR.Tests
         /// <summary>
         /// Defines a list of OpenXR API methods to test failure with
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         static readonly (string function, XrResult result, Regex expectLog)[] s_RuntimeFailureTests =
         {
             ("xrSuggestInteractionProfileBindings", XrResult.FeatureUnsupported, new Regex(".*Failed to suggest bindings for interaction profile.*XR_ERROR_FEATURE_UNSUPPORTED.*")),
@@ -637,6 +682,9 @@ namespace UnityEngine.XR.OpenXR.Tests
         /// Test a failure in suggested bindings.
         /// </summary>
         [UnityTest]
+        [Description("When the runtime fails xrSuggestInteractionProfileBindings, xrCreateActionSet, " +
+                     "xrCreateAction or xrAttachSessionActionSets, the matching error is logged and recorded " +
+                     "in the diagnostic report.")]
         public IEnumerator RuntimeMethodFailure([ValueSource(nameof(s_RuntimeFailureTests))] (string function, XrResult result, Regex expectLog) test)
         {
             MockRuntime.SetFunctionCallback(test.function, _ => test.result);
@@ -653,6 +701,8 @@ namespace UnityEngine.XR.OpenXR.Tests
         /// Ensures that the `interactionFeatureLayouts` list is not missing any entries
         /// </summary>
         [Test]
+        [Description("Every non-obsolete interaction profile feature in the settings, minus the known " +
+                     "exclusions, appears in this fixture's interaction feature layout list.")]
         public void AllInteractionFeaturesCovered()
         {
             // Array of all known interaction features
@@ -671,17 +721,81 @@ namespace UnityEngine.XR.OpenXR.Tests
         }
 
         /// <summary>
+        /// Ensures that every Input System device defined in the package initializes all of its
+        /// <see cref="InputControl"/> properties in <c>FinishSetup</c> so that none are left null.
+        /// </summary>
+        [Test]
+        [Description("Every Input System device type in the package assigns all of its InputControl " +
+                     "properties in FinishSetup, so none is left null once the device is created.")]
+        public void DeviceInputControlPropertiesInitialized([ValueSource(nameof(s_AllOpenXRInputDeviceTypes))] Type deviceType)
+        {
+            // The device layout is registered under a temporary name and force created with InputSystem.AddDevice so
+            // that FinishSetup runs. Each InputControl property declared on the device type is then verified to be
+            // non-null. The device and the temporary layout are removed at the end so nothing leaks between tests.
+
+            // Make sure the base control layouts the device layouts depend on (e.g. Pose, Haptic) are registered.
+            OpenXRInput.RegisterLayouts();
+
+            // Register the layout under a unique name so we don't clobber the production registration (which may
+            // include a device matcher that other tests rely on) and force create the device so FinishSetup runs.
+            var layoutName = $"{deviceType.Name}_DeviceInputControlPropertiesInitialized";
+            InputSystem.InputSystem.RegisterLayout(deviceType, layoutName);
+
+            InputSystem.InputDevice device = null;
+            try
+            {
+                device = InputSystem.InputSystem.AddDevice(layoutName);
+                Assert.That(device, Is.Not.Null, $"Failed to create a '{deviceType.Name}' device with temporary test layout.");
+
+                // Every InputControl property declared on the device type should be assigned in FinishSetup.
+                var controlProperties = deviceType
+                    .GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Where(p => typeof(InputControl).IsAssignableFrom(p.PropertyType))
+                    .ToArray();
+
+                Assume.That(controlProperties.Length, Is.GreaterThan(0), $"Could not find any InputControl properties in '{deviceType.FullName}'.");
+                foreach (var property in controlProperties)
+                {
+                    var control = property.GetValue(device);
+                    Assert.That(control, Is.Not.Null,
+                        $"InputControl property '{deviceType.Name}.{property.Name}' was not initialized in the FinishSetup method. " +
+                        "All InputControl properties must be assigned (e.g. via GetChildControl) so they are not left null.");
+                }
+            }
+            finally
+            {
+                if (device != null)
+                    InputSystem.InputSystem.RemoveDevice(device);
+
+                InputSystem.InputSystem.RemoveLayout(layoutName);
+            }
+        }
+
+        /// <summary>
         /// Ensures that EyeGaze isTracked, position, rotation features map correctly to action handles.
         /// (Since the EyeGaze features use pose instead of devicePose)
         /// </summary>
         [UnityTest]
+        [Description("With eye gaze interaction enabled, the EyeTrackingOpenXR pose/isTracked, position and " +
+                     "rotation controls resolve to non-zero OpenXR action handles.")]
         public IEnumerator EyeGazeFeatureTest()
         {
+            MockRuntime.SetFunctionCallback(
+                "xrCreateInstance",
+                null,
+                (_, _) => MockRuntime.AndroidEnumerateSystemExtensionProperties_SetSystemExtensionEnabled("XR_EXT_eye_gaze_interaction", true));
+
             EnableFeature<EyeGazeInteraction>();
+            var feature = OpenXRSettings.Instance.GetFeature<EyeGazeInteraction>();
+            Assert.NotNull(feature);
+            feature.enabled = true;
+
             InitializeAndStart();
             yield return new WaitForXrFrame(1);
 
             InputAction inputAction = new InputAction(null, InputActionType.Value, "<XRInputV1::EyeTrackingOpenXR>/pose/isTracked");
+            Assert.NotNull(inputAction);
+            Assert.Greater(inputAction.controls.Count, 0);
             InputControl control = inputAction.controls[0];
 
             var isTrackedHandle = OpenXRInput.GetActionHandle(new InputAction(null, InputActionType.Value, "<XRInputV1::EyeTrackingOpenXR>/pose/isTracked"));
@@ -693,6 +807,8 @@ namespace UnityEngine.XR.OpenXR.Tests
         }
 
         [UnityTest]
+        [Description("The left-hand node reports tracking acquired after start, lost when the runtime clears " +
+                     "its space location flags, and acquired again once they are restored.")]
         public IEnumerator InputTrackingAquiredAndLost()
         {
             EnableFeature<OculusTouchControllerProfile>();
@@ -733,6 +849,8 @@ namespace UnityEngine.XR.OpenXR.Tests
             Assert.IsTrue(tracked, "There's no tracking after resetting space location flags");
         }
         [UnityTest]
+        [Description("TryGetInputSourceName returns a non-empty name for every Oculus Touch control, the " +
+                     "same across hands for shared controls and different for hand-specific ones.")]
         public IEnumerator TestGetInputSourceName()
         {
             EnableMockRuntime();

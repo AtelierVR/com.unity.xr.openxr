@@ -17,6 +17,9 @@ using UnityEditor;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.OpenXR;
 #endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 [assembly: Preserve]
 
@@ -33,7 +36,6 @@ namespace UnityEngine.XR.OpenXR
 #if UNITY_EDITOR
     [XRSupportedBuildTarget(BuildTargetGroup.Standalone, new[] {BuildTarget.StandaloneWindows64})]
     [XRSupportedBuildTarget(BuildTargetGroup.Android)]
-    [XRSupportedBuildTarget(BuildTargetGroup.WSA)]
 #endif
     public class OpenXRLoader : OpenXRLoaderBase
 #if UNITY_EDITOR
@@ -60,6 +62,11 @@ namespace UnityEngine.XR.OpenXR
     {
         const string K_defaultOpenXRLoaderName = "openxr_loader";
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Subscribers (e.g. PollEventRouter) self-unsubscribe when this fires, so opt out to keep
+        // behavior identical to older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         internal static Action<OpenXRLoaderBase> deinitializedInternal;
 
         class FeatureLoggingInfo
@@ -81,13 +88,30 @@ namespace UnityEngine.XR.OpenXR
         List<FeatureLoggingInfo> featureLoggingInfo;
 
         const double k_IdlePollingWaitTimeInSeconds = 0.1;
+#if LIFECYCLE_APIS_AVAILABLE
+        // Scratch buffers refilled on every call to CreateSubsystem.
+        [NoAutoStaticsCleanup]
+#endif
         static List<XRDisplaySubsystemDescriptor> s_DisplaySubsystemDescriptors = new();
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         static List<XRInputSubsystemDescriptor> s_InputSubsystemDescriptors = new();
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly ReceiveNativeEventDelegate s_ReceiveNativeEventDelegate = ReceiveNativeEvent;
 
         /// <summary>
         /// Represents the running OpenXRLoader instance. This value should be non null after calling
         /// Initialize until a subsequent call to DeInitialize is made.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        // Already explicitly cleared to null in a finally block in Deinitialize(), so opt out to keep
+        // behavior identical to older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         internal static OpenXRLoaderBase Instance { get; private set; }
 
         internal enum LoaderState
@@ -487,12 +511,7 @@ namespace UnityEngine.XR.OpenXR
                 currentLoaderState = LoaderState.Uninitialized;
                 actionSetsAttached = false;
 
-                if (unhandledExceptionHandler != null)
-                {
-                    AppDomain currentDomain = AppDomain.CurrentDomain;
-                    currentDomain.UnhandledException -= unhandledExceptionHandler;
-                    unhandledExceptionHandler = null;
-                }
+                OnCodeUnloading();
 
                 deinitializedInternal?.Invoke(this);
                 return base.Deinitialize();
@@ -586,19 +605,15 @@ namespace UnityEngine.XR.OpenXR
 
                 // Store feature logging info to be logged later.
                 // We need to log this after we've determined the version of the OpenXR Runtime
+                var featureExtensions = feature.GetExtensions();
                 featureLoggingInfo.Add(new FeatureLoggingInfo(
-                    feature.nameUi, feature.version, feature.company, feature.openxrExtensionStrings));
+                    feature.nameUi, feature.version, feature.company, string.Join(" ", featureExtensions)));
 
                 // First try to enable any of the feature's OpenXR extension Strings
-                if (!string.IsNullOrEmpty(feature.openxrExtensionStrings))
+                foreach (var extensionString in featureExtensions)
                 {
-                    // Check to see if any of the required extensions are not supported by the runtime
-                    foreach (var extensionString in feature.openxrExtensionStrings.Split(' '))
-                    {
-                        // Request each extension.
-                        if (string.IsNullOrWhiteSpace(extensionString)) continue;
-                        Internal_RequestEnableExtensionString(extensionString);
-                    }
+                    // Request each extension.
+                    Internal_RequestEnableExtensionString(extensionString);
                 }
 
                 // Then try to request any OpenXR API Versions requested by the extensions
@@ -733,7 +748,7 @@ namespace UnityEngine.XR.OpenXR
 
         internal static void RegisterOpenXRCallbacks()
         {
-            Internal_SetCallbacks(ReceiveNativeEvent);
+            Internal_SetCallbacks(s_ReceiveNativeEventDelegate);
         }
 
 #if UNITY_EDITOR
@@ -752,14 +767,12 @@ namespace UnityEngine.XR.OpenXR
         {
             AppDomain currentDomain = AppDomain.CurrentDomain;
 
-            if (unhandledExceptionHandler != null)
-            {
-                currentDomain.UnhandledException -= unhandledExceptionHandler;
-                unhandledExceptionHandler = null;
-            }
+            OnCodeUnloading();
 
             unhandledExceptionHandler = ExceptionHandler;
+#pragma warning disable UAC0006
             currentDomain.UnhandledException += unhandledExceptionHandler;
+#pragma warning restore UAC0006
 
             // If the loader is already initialized then this is likely due to a domain
             // reload so we need patch u the running instance reference.
@@ -785,5 +798,26 @@ namespace UnityEngine.XR.OpenXR
         }
 
 #endif
+
+#if LIFECYCLE_APIS_AVAILABLE
+        [OnCodeUnloading]
+#endif
+        static void OnCodeUnloading()
+        {
+            var instance = Instance;
+            if (instance != null && instance.unhandledExceptionHandler != null)
+            {
+                AppDomain currentDomain = AppDomain.CurrentDomain;
+                // Keeping UAC0006 as this event is properly managed in the lifecycle.
+                // We will continue to utilize AppDomain.CurrentDomain.UnhandledException,
+                // as the API itself is not the core issue.
+                // The key requirement is to guarantee that we consistently unsubscribe from
+                // this event before the ALC unloads to prevent memory leaks.
+#pragma warning disable UAC0006
+                currentDomain.UnhandledException -= instance.unhandledExceptionHandler;
+#pragma warning restore UAC0006
+                instance.unhandledExceptionHandler = null;
+            }
+        }
     }
 }

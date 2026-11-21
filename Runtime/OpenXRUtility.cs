@@ -1,4 +1,10 @@
 using System.Runtime.InteropServices;
+using System.Collections.Generic;
+using UnityEngine.XR;
+using UnityEngine;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEngine.XR.OpenXR
 {
@@ -51,6 +57,22 @@ namespace UnityEngine.XR.OpenXR
         /// See <a href="https://registry.khronos.org/OpenXR/specs/1.0/html/xrspec.html#XR_EXT_user_presence">XR_EXT_user_presence.</a> for reference.
         /// </summary>
         public static bool IsUserPresent => Internal_GetUserPresence();
+
+#if LIFECYCLE_APIS_AVAILABLE
+        // Scratch buffer: cleared and refilled by SubsystemManager.GetSubsystems on every call, so there's
+        // no cross-session state to reset.
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly List<XRDisplaySubsystem> s_DisplaySubsystems = new List<XRDisplaySubsystem>();
+
+        internal static XRDisplaySubsystem GetFirstDisplaySubsystem()
+        {
+            SubsystemManager.GetSubsystems(s_DisplaySubsystems);
+            if (s_DisplaySubsystems.Count == 0)
+                return null;
+
+            return s_DisplaySubsystems[0];
+        }
 
         const string LibraryName = "UnityOpenXR";
 

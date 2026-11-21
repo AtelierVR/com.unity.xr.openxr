@@ -9,6 +9,9 @@ using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
 using UnityEngine;
 using Microsoft.Win32;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 [assembly: InternalsVisibleTo("UnityEditor.XR.OpenXR.Tests")]
 namespace UnityEditor.XR.OpenXR
@@ -78,11 +81,14 @@ namespace UnityEditor.XR.OpenXR
             {
                 get
                 {
-                    string str = (string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Khronos\OpenXR\1", "ActiveRuntime", "");
-#if UNITY_EDITOR_OSX
-                    str = File.Exists("/usr/local/share/openxr/1/active_runtime.json") ? "/usr/local/share/openxr/1/active_runtime.json" : "";
+#if UNITY_EDITOR_WIN
+                    return (string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Khronos\OpenXR\1", "ActiveRuntime", "");
+#elif UNITY_EDITOR_OSX
+                    return File.Exists("/usr/local/share/openxr/1/active_runtime.json") ? "/usr/local/share/openxr/1/active_runtime.json" : "";
+#else
+                    // The Windows Registry is not available on non-Windows platforms under CoreCLR.
+                    return "";
 #endif
-                    return str;
                 }
             }
 
@@ -141,9 +147,14 @@ namespace UnityEditor.XR.OpenXR
             {
                 get
                 {
+#if UNITY_EDITOR_WIN
                     var oculusPath = (string)Registry.GetValue(installLocKey, installLocValue, "");
                     if (string.IsNullOrEmpty(oculusPath)) return "";
                     return Path.Combine(oculusPath, jsonName);
+#else
+                    // The Windows Registry is not available on non-Windows platforms under CoreCLR.
+                    return "";
+#endif
                 }
             }
 
@@ -249,6 +260,11 @@ namespace UnityEditor.XR.OpenXR
             private string m_jsonPath;
         }
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // This class has an explicit static constructor, which is incompatible with [AutoStaticsCleanup]
+        // (Unity would emit UAL0014). Opting out preserves current behavior exactly.
+        [NoAutoStaticsCleanup]
+#endif
         internal static List<RuntimeDetector> runtimeDetectors;
         internal static List<RuntimeDetector> RuntimeDetectors
         {
@@ -271,9 +287,12 @@ namespace UnityEditor.XR.OpenXR
 
         internal static List<RuntimeDetector> GenerateRuntimeDetectorList()
         {
-            RegistryKey availableRuntimesKey = Registry.LocalMachine.OpenSubKey(k_availableRuntimesRegistryKey, false);
             Dictionary<string, int> runtimePathToValue = new Dictionary<string, int>();
 
+#if UNITY_EDITOR_WIN
+            // The Windows Registry is not available on non-Windows platforms under CoreCLR
+            // (Registry.LocalMachine is null and Registry APIs throw PlatformNotSupportedException).
+            RegistryKey availableRuntimesKey = Registry.LocalMachine.OpenSubKey(k_availableRuntimesRegistryKey, false);
             if (availableRuntimesKey != null)
             {
                 foreach (string jsonPath in availableRuntimesKey.GetValueNames())
@@ -282,6 +301,7 @@ namespace UnityEditor.XR.OpenXR
                     runtimePathToValue.Add(jsonPath, availableValue);
                 }
             }
+#endif
 
             return GenerateRuntimeDetectorList(runtimePathToValue);
         }
@@ -383,6 +403,9 @@ namespace UnityEditor.XR.OpenXR
 
         static class Content
         {
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static readonly GUIContent k_ActiveRuntimeLabel = new GUIContent("Play Mode OpenXR Runtime", "Changing this value will only affect this instance of the editor.");
         }
 

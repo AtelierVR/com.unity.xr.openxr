@@ -7,6 +7,9 @@ using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
 
 using UnityEditorInternal;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEditor.XR.OpenXR.Features
 {
@@ -48,23 +51,56 @@ namespace UnityEditor.XR.OpenXR.Features
             public const float k_DefaultSelectionWidth = 200f;
             public const float k_DefaultLineMultiplier = 2f;
 
+#if LIFECYCLE_APIS_AVAILABLE
+            // Static UI style caches; content never changes at runtime.
+            [NoAutoStaticsCleanup]
+#endif
             public static GUIStyle s_SelectionStyle = "TV Selection";
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static GUIStyle s_SelectionBackground = "ScrollViewAlt";
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static GUIStyle s_FeatureSetTitleLabel;
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static GUIStyle s_ListLabel;
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static GUIStyle s_ListSelectedLabel;
-            public static GUIStyle s_ListLabelToggle;
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static GUIStyle s_Feature;
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static GUIStyle s_FeatureSettings;
         }
 
         static class Content
         {
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static readonly GUIContent k_HelpIcon = EditorGUIUtility.IconContent("_Help");
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static readonly GUIContent k_SettingsIcon = EditorGUIUtility.IconContent("Settings");
 
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static readonly GUIContent k_Settings = new(
                 "", k_SettingsIcon.image, "Open settings editor for this feature.");
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             public static readonly GUIContent k_InteractionProfilesTitle = new("Enabled Interaction Profiles");
         }
 
@@ -91,6 +127,10 @@ namespace UnityEditor.XR.OpenXR.Features
 
         bool mustInitializeFeatures = true;
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Constant label, never mutated at runtime.
+        [NoAutoStaticsCleanup]
+#endif
         static readonly string s_AllFeatures = "All Features";
 
         public OpenXRFeatureEditor()
@@ -108,6 +148,16 @@ namespace UnityEditor.XR.OpenXR.Features
             rect.x = newRect.x + newRect.width + 1;
             rect.width -= width + 1;
             return (newRect, rect);
+        }
+
+        bool HasRemainingChoices()
+        {
+            foreach (var key in interactionItems.Keys)
+            {
+                if (selectedFeatureIds.IndexOf(key) == -1)
+                    return true;
+            }
+            return false;
         }
 
         void SetupInteractionListUI()
@@ -137,7 +187,7 @@ namespace UnityEditor.XR.OpenXR.Features
                 EditorGUI.LabelField(fieldRect, item.uiName, EditorStyles.label);
                 EditorGUI.EndDisabledGroup();
 
-                if (!String.IsNullOrEmpty(item.documentationLink))
+                if (!string.IsNullOrEmpty(item.documentationLink))
                 {
                     var size = EditorStyles.label.CalcSize(item.documentationIcon);
                     (fieldRect, rect) = TakeFromFrontOfRect(rect, size.x);
@@ -180,6 +230,10 @@ namespace UnityEditor.XR.OpenXR.Features
                     }
                 }
                 menu.DropDown(rect);
+            };
+            interactionFeaturesList.onCanAddCallback = list =>
+            {
+                return HasRemainingChoices();
             };
             interactionFeaturesList.onCanRemoveCallback = list =>
             {
@@ -242,6 +296,10 @@ namespace UnityEditor.XR.OpenXR.Features
         IssueType GetValidationIssueType(OpenXRFeature feature)
         {
             IssueType ret = IssueType.None;
+            if (!feature.enabled)
+            {
+                return ret;
+            }
 
             foreach (var issue in _issues)
             {
@@ -267,15 +325,13 @@ namespace UnityEditor.XR.OpenXR.Features
             if (interactionItems.Count == 0)
                 return;
 
-            var iconSize = EditorGUIUtility.GetIconSize();
             EditorGUILayout.BeginVertical();
             EditorGUILayout.Space();
 
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUILayout.BeginHorizontal();
-            EditorGUIUtility.SetIconSize(new Vector2(30, 30));
+            EditorGUIUtility.SetIconSize(new Vector2(16, 16));
             GUILayout.Label(EditorGUIUtility.IconContent("console.infoicon"), new GUIStyle(EditorStyles.label));
-            EditorGUIUtility.SetIconSize(iconSize);
             GUILayout.Label("Only enable interaction profiles that you actually test, to ensure their input bindings are complete. Otherwise, disable that interaction profile, to allow the OpenXR runtime to remap user input from a profile you do test.", EditorStyles.wordWrappedLabel);
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.EndVertical();
@@ -293,7 +349,7 @@ namespace UnityEditor.XR.OpenXR.Features
 
             if (this.selectedItem != null)
             {
-                if (String.IsNullOrEmpty(selectedItem.featureSetId))
+                if (string.IsNullOrEmpty(selectedItem.featureSetId))
                 {
                     filteredListItems = allListItems.
                         OrderBy(item => item.uiName.text).
@@ -424,7 +480,7 @@ namespace UnityEditor.XR.OpenXR.Features
                                             }
                                             else
                                             {
-                                                featureSetSettingsEditor = ScriptableObject.CreateInstance<OpenXRFeatureSettingsEditor>() as OpenXRFeatureSettingsEditor;
+                                                featureSetSettingsEditor = ScriptableObject.CreateInstance<OpenXRFeatureSettingsEditor>();
                                             }
                                         }
 
@@ -624,13 +680,6 @@ namespace UnityEditor.XR.OpenXR.Features
                 };
 
                 Styles.s_ListSelectedLabel = new GUIStyle(Styles.s_SelectionStyle)
-                {
-                    border = Styles.s_ListLabel.border,
-                    padding = Styles.s_ListLabel.padding,
-                    margin = Styles.s_ListLabel.margin
-                };
-
-                Styles.s_ListLabelToggle = new GUIStyle(EditorStyles.toggle)
                 {
                     border = Styles.s_ListLabel.border,
                     padding = Styles.s_ListLabel.padding,

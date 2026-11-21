@@ -27,7 +27,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
     /// </summary>
 #if UNITY_EDITOR
     [UnityEditor.XR.OpenXR.Features.OpenXRFeature(UiName = "Oculus Touch Controller Profile",
-        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.WSA, BuildTargetGroup.Android},
+        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.Android},
         Company = "Unity",
         Desc = "Allows for mapping input to the Oculus Touch Controller interaction profile.",
         DocumentationLink = Constants.k_DocumentationManualURL + "features/oculustouchcontrollerprofile.html",
@@ -188,12 +188,12 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             public HapticControl haptic { get; private set; }
 
             /// <summary>
-            /// Internal call used to assign controls to the the correct element.
+            /// Internal call used to assign controls to the correct element.
             /// </summary>
             protected override void FinishSetup()
             {
                 base.FinishSetup();
-                thumbstick = GetChildControl<StickControl>("thumbstick");
+                thumbstick = GetChildControl<ThumbstickControl>("thumbstick");
                 trigger = GetChildControl<AxisControl>("trigger");
                 triggerPressed = GetChildControl<ButtonControl>("triggerPressed");
                 triggerTouched = GetChildControl<ButtonControl>("triggerTouched");

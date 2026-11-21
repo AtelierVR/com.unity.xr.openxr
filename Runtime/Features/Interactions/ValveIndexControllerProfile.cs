@@ -28,7 +28,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
     /// </summary>
 #if UNITY_EDITOR
     [UnityEditor.XR.OpenXR.Features.OpenXRFeature(UiName = "Valve Index Controller Profile",
-        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.WSA },
+        BuildTargetGroups = new[] { BuildTargetGroup.Standalone },
         Company = "Unity",
         Desc = "Allows for mapping input to the Valve Index Controller interaction profile.",
         DocumentationLink = Constants.k_DocumentationManualURL + "features/valveindexcontrollerprofile.html",
@@ -228,10 +228,10 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                 trigger = GetChildControl<AxisControl>("trigger");
                 triggerPressed = GetChildControl<ButtonControl>("triggerPressed");
                 triggerTouched = GetChildControl<ButtonControl>("triggerTouched");
-                thumbstick = GetChildControl<StickControl>("thumbstick");
+                thumbstick = GetChildControl<ThumbstickControl>("thumbstick");
                 thumbstickClicked = GetChildControl<ButtonControl>("thumbstickClicked");
                 thumbstickTouched = GetChildControl<ButtonControl>("thumbstickTouched");
-                trackpad = GetChildControl<StickControl>("trackpad");
+                trackpad = GetChildControl<ThumbstickControl>("trackpad");
                 trackpadTouched = GetChildControl<ButtonControl>("trackpadTouched");
                 trackpadForce = GetChildControl<AxisControl>("trackpadForce");
                 devicePose = GetChildControl<PoseControl>("devicePose");

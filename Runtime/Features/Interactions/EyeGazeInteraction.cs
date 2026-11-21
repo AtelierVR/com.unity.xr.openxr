@@ -7,6 +7,9 @@ using UnityEngine.XR.OpenXR.Input;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 #if USE_INPUT_SYSTEM_POSE_CONTROL
 using PoseControl = UnityEngine.InputSystem.XR.PoseControl;
@@ -22,7 +25,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
     /// </summary>
 #if UNITY_EDITOR
     [UnityEditor.XR.OpenXR.Features.OpenXRFeature(UiName = "Eye Gaze Interaction Profile",
-        BuildTargetGroups = new[] { BuildTargetGroup.WSA, BuildTargetGroup.Standalone, BuildTargetGroup.Android },
+        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.Android },
         Company = "Unity",
         Desc = "Support for enabling the eye tracking interaction profile. Will register the controller map for eye tracking if enabled.",
         DocumentationLink = Constants.k_DocumentationManualURL + "features/eyegazeinteraction.html",
@@ -78,31 +81,21 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
 
         private const string layoutName = "EyeGaze";
 
-#if UNITY_EDITOR
-        protected internal override void GetValidationChecks(List<OpenXRFeature.ValidationRule> results, BuildTargetGroup target)
-        {
-            if (target == BuildTargetGroup.WSA)
-            {
-                results.Add(new ValidationRule(this){
-                    message = "Eye Gaze support requires the Gaze Input capability.",
-                    error = false,
-                    checkPredicate = () => PlayerSettings.WSA.GetCapability(PlayerSettings.WSACapability.GazeInput),
-                    fixIt = () => PlayerSettings.WSA.SetCapability(PlayerSettings.WSACapability.GazeInput, true)
-                });
-            }
-
-            base.GetValidationChecks(results, target);
-        }
-
-#endif
-
         /// <inheritdoc/>
         protected internal override bool OnInstanceCreate(ulong instance)
         {
+            // no-op; we want to delay the call to base.OnInstanceCreate() until OnExtensionsReady().
+            return true;
+        }
+
+        /// <inheritdoc/>
+        protected internal override bool OnExtensionsReady(ulong instance)
+        {
             // Requires the eye tracking extension
-            if (!OpenXRRuntime.IsExtensionEnabled(extensionString))
+            if (!OpenXRRuntime.IsSystemExtensionEnabled(extensionString))
                 return false;
 
+            // calling OnInstanceCreate here is intentional; the operation simply happens at a slightly later time.
             return base.OnInstanceCreate(instance);
         }
 
@@ -205,8 +198,15 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
     public static class EyeTrackingUsages
     {
         /// <summary>The origin position for the gaze. The gaze represents where a user is looking, and <see cref="gazePosition"/> represents the starting location, close to the eyes, from which to project a gaze ray from.</summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        // Constant-like usage identifier, never mutated at runtime.
+        [NoAutoStaticsCleanup]
+#endif
         public static InputFeatureUsage<Vector3> gazePosition = new InputFeatureUsage<Vector3>("gazePosition");
         /// <summary>The orientation of the gaze, such that the direction of the gaze is the same as <see cref="Vector3.forward "/> * gazeRotation. Use with <see cref="gazePosition"/> to create a gaze ray.</summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         public static InputFeatureUsage<Quaternion> gazeRotation = new InputFeatureUsage<Quaternion>("gazeRotation");
     }
 }

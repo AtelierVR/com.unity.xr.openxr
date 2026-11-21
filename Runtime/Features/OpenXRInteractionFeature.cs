@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.XR.Management;
-using UnityEngine.XR.Management;
+#endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
 #endif
 
 namespace UnityEngine.XR.OpenXR.Features
@@ -19,13 +21,24 @@ namespace UnityEngine.XR.OpenXR.Features
         /// <summary>
         /// Temporary static list used for action map creation
         /// </summary>
-        private static List<ActionMapConfig> m_CreatedActionMaps = null;
-        private static Dictionary<InteractionProfileType, Dictionary<string, bool>> m_InteractionProfileEnabledMaps = new Dictionary<InteractionProfileType, Dictionary<string, bool>>();
+#if LIFECYCLE_APIS_AVAILABLE
+        // Only ever non-null for the duration of a single CreateActionMaps call, which already resets it
+        // to null when done; opt out to keep behavior identical to older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
+        static List<ActionMapConfig> m_CreatedActionMaps;
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
+        static Dictionary<InteractionProfileType, Dictionary<string, bool>> m_InteractionProfileEnabledMaps = new();
 
         /// <summary>
         /// Flag that indicates this feature or profile is additive and its binding paths will be added to other non-additive profiles if enabled.
         /// </summary>
-        internal virtual bool IsAdditive => false;
+        /// <value>
+        /// Set to <c>true</c> if the actions in the profile can be added to other enabled interaction profiles. Defaults to <c>false</c>.
+        /// </value>
+        protected internal virtual bool IsAdditive => false;
 
         /// <summary>
         /// The underlying type of an OpenXR action. This enumeration contains all supported control types within OpenXR. This is used when declaring actions in OpenXR with XrAction/>.
@@ -91,6 +104,7 @@ namespace UnityEngine.XR.OpenXR.Features
         /// <summary>
         /// Information sent to the OpenXR runtime to identify how to map a <see cref="UnityEngine.XR.InputDevice"/> or <see cref="UnityEngine.InputSystem.InputDevice"/> to an underlying OpenXR user path.
         /// </summary>
+        [Serializable]
         protected internal class DeviceConfig
         {
             /// <summary>The <see cref="InputDeviceCharacteristics"/> for the <see cref="UnityEngine.XR.InputDevice"/> that will represent this ActionMapConfig. See <see cref="UnityEngine.XR.InputDevice.characteristics"/></summary>
@@ -252,17 +266,121 @@ namespace UnityEngine.XR.OpenXR.Features
         protected void AddActionMap(ActionMapConfig map)
         {
             if (null == map)
-                throw new ArgumentNullException("map");
+                throw new ArgumentNullException(nameof(map));
 
             if (null == m_CreatedActionMaps)
-                throw new InvalidOperationException("ActionMap must be added from within the RegisterActionMapsWithRuntime method");
+                throw new InvalidOperationException($"ActionMap must be added from within the {nameof(RegisterActionMapsWithRuntime)} method");
 
             m_CreatedActionMaps.Add(map);
         }
 
-        internal virtual void AddAdditiveActions(List<OpenXRInteractionFeature.ActionMapConfig> actionMaps, ActionMapConfig additiveMap)
+        /// <summary>
+        /// Override this method to augment other enabled interaction profiles with the additive action bindings provided by this interaction feature.
+        /// </summary>
+        /// <remarks>
+        /// The stock interaction profiles provide a complete set of actions and bindings
+        /// for different types of input. They are typically the primary profile for a device
+        /// (for example, the Oculus Touch Controller Profile for the Quest 2 and the Meta Quest
+        /// Touch Pro Controller Profile for the Quest Pro). At runtime, the device runtime chooses
+        /// its preferred profile from those enabled in the Unity project. By default, only the actions
+        /// and bindings defined in the active, chosen profile are available to the app.
+        ///
+        /// When creating an OpenXR interaction feature to define an interaction profile,
+        /// you can designate specific bindings as "additive". Additive bindings are inserted into the
+        /// action maps of other enabled profiles during the OpenXR feature initialization and
+        /// become available to the app. For example, the [D-Pad Binding](xref:openxr-dpad-interaction)
+        /// feature makes thumbstick and trackpad bindings available if the active profile doesn't
+        /// already contain them.
+        ///
+        /// To enable additive action bindings, your OpenXR interaction feature must:
+        ///
+        /// - Define an action map with one or more actions marked as `isAdditive`.
+        /// (Refer to <see cref="ActionConfig.isAdditive"/> for more information.)
+        /// - Override this `AddAdditiveActions()` function to add the additive actions to each of the
+        /// maps in the <paramref name="actionMaps"/> parameter.
+        /// </remarks>
+        /// <example>
+        /// <code source="../../Tests/Editor/CodeSamples/AdditiveFeatureSample.cs" region="AdditiveFeatureSample" title="Example OpenXRInteractionFeature subclass with additive actions"/>
+        /// </example>
+        /// <param name="actionMaps">The set of action maps from all enabled non-additive interaction profiles that can be augmented.</param>
+        /// <param name="additiveMap">The action map defined by an additive feature that contains extra actions/binding paths intended to be appended to existing non additive interaction profiles.</param>
+        protected internal virtual void AddAdditiveActions(List<ActionMapConfig> actionMaps, ActionMapConfig additiveMap)
         {
         }
+
+#if UNITY_EDITOR && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
+#if LIFECYCLE_APIS_AVAILABLE
+        // Deduplication cache for analytics sends; opt out so it keeps suppressing redundant sends across
+        // Play sessions rather than resending on every entry.
+        [NoAutoStaticsCleanup]
+#endif
+        static readonly Dictionary<string, (string[] actions, string[] augmented)> s_LastPayloadPerFeature = new();
+#endif
+
+        internal static void SendAdditiveAnalyticsData(OpenXRInteractionFeature feature)
+        {
+#if UNITY_EDITOR && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
+            if (feature == null || !feature.enabled || !feature.IsAdditive)
+                return;
+
+            var additiveMaps = new List<ActionMapConfig>();
+            feature.CreateActionMaps(additiveMaps);
+            if (additiveMaps.Count == 0)
+                return;
+
+            var currentAdditiveMap = additiveMaps[additiveMaps.Count - 1];
+            var additiveProfileName = !string.IsNullOrEmpty(currentAdditiveMap.name) ? currentAdditiveMap.name : currentAdditiveMap.localizedName;
+            var augmentedProfiles = new HashSet<string>();
+            var additiveActionNames = new HashSet<string>();
+
+            if (currentAdditiveMap.actions != null)
+            {
+                foreach (var action in currentAdditiveMap.actions)
+                {
+                    var name = !string.IsNullOrEmpty(action.name) ? action.name : action.localizedName;
+                    if (!string.IsNullOrEmpty(name))
+                        additiveActionNames.Add(name);
+                }
+            }
+
+            var baseMaps = new List<ActionMapConfig>();
+            var settings = OpenXRSettings.GetSettingsForBuildTargetGroup(EditorUserBuildSettings.selectedBuildTargetGroup);
+            if (settings != null)
+            {
+                foreach (var curFeature in settings.GetFeatures<OpenXRFeature>())
+                {
+                    var f = curFeature as OpenXRInteractionFeature;
+                    if (f == null || !f.enabled || f.IsAdditive)
+                        continue;
+                    f.CreateActionMaps(baseMaps);
+                }
+            }
+
+            foreach (var baseMap in baseMaps)
+            {
+                var display = !string.IsNullOrEmpty(baseMap.localizedName) ? baseMap.localizedName : baseMap.name;
+                if (!string.IsNullOrEmpty(display))
+                    augmentedProfiles.Add(display);
+            }
+
+            var actionsArray = additiveActionNames.ToArray();
+            var augmentedArray = augmentedProfiles.ToArray();
+
+            // Create an identifier for this feature instance and use it to stop redundant analytics.
+            var featureKey = additiveProfileName;
+
+            if (s_LastPayloadPerFeature.TryGetValue(featureKey, out var last) && last.actions.SequenceEqual(actionsArray) && last.augmented.SequenceEqual(augmentedArray))
+            {
+                // No change since last send for this feature; skip
+                return;
+            }
+
+            UnityEditor.XR.OpenXR.Analytics.AdditiveActionsAnalytics.Send(additiveProfileName, augmentedArray, actionsArray);
+
+            s_LastPayloadPerFeature[featureKey] = (actionsArray, augmentedArray);
+#endif // #if UNITY_EDITOR && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
+        }
+
 
         /// <summary>
         /// Handle enabled state change
@@ -281,7 +399,13 @@ namespace UnityEngine.XR.OpenXR.Features
                 string deviceLayoutName = ((OpenXRInteractionFeature) feature).GetDeviceLayoutName();
                 deviceLayoutName = "<" + deviceLayoutName + ">";
                 if (m_InteractionProfileEnabledMaps.ContainsKey(profileType) && m_InteractionProfileEnabledMaps[profileType].ContainsKey(deviceLayoutName))
+                {
                     m_InteractionProfileEnabledMaps[profileType][deviceLayoutName] = feature.enabled;
+                    if (((OpenXRInteractionFeature) feature).IsAdditive)
+                    {
+                        SendAdditiveAnalyticsData((OpenXRInteractionFeature) feature);
+                    }
+                }
             }
 #endif
         }
@@ -302,7 +426,7 @@ namespace UnityEngine.XR.OpenXR.Features
 
                 var profileType = ((OpenXRInteractionFeature) feature).GetInteractionProfileType();
                 string deviceLayoutName = ((OpenXRInteractionFeature) feature).GetDeviceLayoutName();
-                if (String.IsNullOrEmpty(deviceLayoutName))
+                if (string.IsNullOrEmpty(deviceLayoutName))
                 {
                     Debug.LogWarningFormat("No GetDeviceLayoutName() override detected in {0}. Binding path validator for this interaction profile is not as effective. To fix, add GetDeviceLayoutName and GetInteractionProfileType override in this profile.", feature.nameUi);
                     continue;
@@ -387,7 +511,7 @@ namespace UnityEngine.XR.OpenXR.Features
                 GUILayout.Label(warningText, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.EndHorizontal();
 
-                if(GUILayout.Button("Manage Interaction Profiles"))
+                if (GUILayout.Button("Manage Interaction Profiles"))
                      SettingsService.OpenProjectSettings("Project/XR Plug-in Management/OpenXR");
                 EditorGUILayout.Space();
                 EditorGUILayout.EndVertical();
@@ -396,9 +520,13 @@ namespace UnityEngine.XR.OpenXR.Features
 #endif
 
 #if UNITY_EDITOR
-            internal static bool OpenXRLoaderEnabledForSelectedBuildTarget(BuildTargetGroup targetGroup)
+            /// <summary>
+            /// Checks whether the OpenXR Loader is enabled for a given Unity build target group by looking for an OpenXRLoader in that target’s XR Plug-in Management active loaders.
+            /// </summary>
+            /// <param name="targetGroup">The given Unity build target group to check for an active OpenXR loader</param>
+            protected internal static bool OpenXRLoaderEnabledForSelectedBuildTarget(BuildTargetGroup targetGroup)
             {
-                var settings =XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(targetGroup)?.AssignedSettings;
+                var settings = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(targetGroup)?.Manager;
                 if (!settings)
                     return false;
                 bool loaderFound = false;

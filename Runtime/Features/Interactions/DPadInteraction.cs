@@ -18,7 +18,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
     /// </summary>
 #if UNITY_EDITOR
     [UnityEditor.XR.OpenXR.Features.OpenXRFeature(UiName = "D-Pad Binding",
-        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.WSA, BuildTargetGroup.Android},
+        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.Android},
         Company = "Unity",
         Desc = "Add DPad feature support and if enabled, extra dpad paths will be added to any controller profiles with a thumbstick or trackpad.",
         DocumentationLink = Constants.k_DocumentationManualURL + "features/dpadinteraction.html",
@@ -34,9 +34,9 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         public const string featureId = "com.unity.openxr.feature.input.dpadinteraction";
 
         /// <summary>
-        /// A flag to mark this DPad feature is additive.
+        /// A flag to mark that this DPad feature is additive.
         /// </summary>
-        internal override bool IsAdditive => true;
+        protected internal override bool IsAdditive => true;
 
         /// <summary>
         ///  a number in the half-open range (0, 1] representing the force value threshold at or above which ≥ a dpad input will transition from inactive to active.
@@ -162,7 +162,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             public ButtonControl trackpadDpadCenter { get; private set; }
 
             /// <summary>
-            /// Internal call used to assign controls to the the correct element.
+            /// Internal call used to assign controls to the correct element.
             /// </summary>
             protected override void FinishSetup()
             {
@@ -228,7 +228,15 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// </summary>
         public string[] extensionStrings = { "XR_KHR_binding_modification", "XR_EXT_dpad_binding" };
 
+        private const string layoutName = "XRDPad";
+
 #if UNITY_EDITOR
+        internal static bool IsIncompatibleProfile(OpenXRFeature feature) =>
+            feature is EyeGazeInteraction ||
+            feature is AndroidMouseInteractionProfile ||
+            feature is HandInteractionProfile ||
+            feature is KHRSimpleControllerProfile;
+
         protected internal override void GetValidationChecks(List<OpenXRFeature.ValidationRule> results, BuildTargetGroup target)
         {
             results.Add( new ValidationRule(this){
@@ -241,19 +249,19 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                     if (null == settings)
                         return false;
 
-                    bool dpadFeatureEnabled = false;
+                    bool thisFeatureEnabled = false;
                     bool otherNonAdditiveInteractionFeatureEnabled = false;
                     foreach (var feature in settings.GetFeatures<OpenXRInteractionFeature>())
                     {
                         if (feature.enabled)
                         {
                             if (feature is DPadInteraction)
-                                dpadFeatureEnabled = true;
-                            else if (!(feature as OpenXRInteractionFeature).IsAdditive && !(feature is EyeGazeInteraction))
+                                thisFeatureEnabled = true;
+                            else if (!((OpenXRInteractionFeature)feature).IsAdditive && !IsIncompatibleProfile(feature))
                                 otherNonAdditiveInteractionFeatureEnabled = true;
                         }
                     }
-                    return dpadFeatureEnabled && otherNonAdditiveInteractionFeatureEnabled;
+                    return thisFeatureEnabled && otherNonAdditiveInteractionFeatureEnabled;
                 },
                 fixIt = () => SettingsService.OpenProjectSettings("Project/XR Plug-in Management/OpenXR"),
                 fixItAutomatic = false,
@@ -267,12 +275,21 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// <inheritdoc/>
         protected internal override bool OnInstanceCreate(ulong instance)
         {
+            // no-op; we want to delay the call to base.OnInstanceCreate() until OnExtensionsReady().
+            return true;
+        }
+
+        /// <inheritdoc/>
+        protected internal override bool OnExtensionsReady(ulong instance)
+        {
             // Requires dpad related exts
             foreach (var ext in extensionStrings)
             {
-                if (!OpenXRRuntime.IsExtensionEnabled(ext))
+                if (!OpenXRRuntime.IsSystemExtensionEnabled(ext))
                     return false;
             }
+
+            // calling OnInstanceCreate here is intentional; the operation simply happens at a slightly later time.
             return base.OnInstanceCreate(instance);
         }
 
@@ -286,6 +303,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                 return;
 #endif
             InputSystem.InputSystem.RegisterLayout(typeof(DPad),
+                        layoutName,
                         matches: new InputDeviceMatcher()
                         .WithInterface(XRUtilities.InterfaceMatchAnyVersion)
                         .WithProduct(kDeviceLocalizedName));
@@ -300,7 +318,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             if (!OpenXRLoaderEnabledForSelectedBuildTarget(EditorUserBuildSettings.selectedBuildTargetGroup))
                 return;
 #endif
-            InputSystem.InputSystem.RemoveLayout(nameof(DPad));
+            InputSystem.InputSystem.RemoveLayout(layoutName);
         }
 
         /// <summary>
@@ -309,7 +327,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// <returns>Device layout string.</returns>
         protected override string GetDeviceLayoutName()
         {
-            return nameof(DPad);
+            return layoutName;
         }
 
         /// <inheritdoc/>
@@ -478,8 +496,15 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             AddActionMap(actionMap);
         }
 
-        //Process additive actions: add additional supported additive actions to the existing controller profiles
-        internal override void AddAdditiveActions(List<OpenXRInteractionFeature.ActionMapConfig> actionMaps, ActionMapConfig additiveMap)
+        /// <summary>
+        /// Adds DPad binding actions to enabled left/right hand controller action maps that include a thumbstick or trackpad.
+        /// </summary>
+        /// <remarks>
+        /// When this profile is enabled in the OpenXR settings, this function is called automatically during feature initialization.
+        /// </remarks>
+        /// <param name="actionMaps">The set of action maps from all enabled non-additive interaction profiles that can be augmented.</param>
+        /// <param name="additiveMap">DPad interaction feature's additive map containing the extra DPad bindings to append.</param>
+        protected internal override void AddAdditiveActions(List<OpenXRInteractionFeature.ActionMapConfig> actionMaps, ActionMapConfig additiveMap)
         {
             foreach (var actionMap in actionMaps)
             {

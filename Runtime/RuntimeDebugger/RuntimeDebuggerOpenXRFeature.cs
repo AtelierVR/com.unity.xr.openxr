@@ -7,6 +7,9 @@ using UnityEngine.Networking.PlayerConnection;
 using UnityEditor.XR.OpenXR.Features;
 using UnityEditor.XR.OpenXR.Features.RuntimeDebugger;
 #endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEngine.XR.OpenXR.Features.RuntimeDebugger
 {
@@ -15,17 +18,24 @@ namespace UnityEngine.XR.OpenXR.Features.RuntimeDebugger
     /// </summary>
 #if UNITY_EDITOR
     [OpenXRFeature(UiName = "Runtime Debugger",
-        BuildTargetGroups = new[] {BuildTargetGroup.Standalone, BuildTargetGroup.WSA, BuildTargetGroup.Android},
+        BuildTargetGroups = new[] {BuildTargetGroup.Standalone, BuildTargetGroup.Android},
         Company = "Unity",
         Desc = "Enables debugging of OpenXR calls and dumping runtime info.",
-        DocumentationLink = "",
+        DocumentationLink = Constants.k_DocumentationManualURL + "features/runtimedebugger.html",
         FeatureId = "com.unity.openxr.features.runtimedebugger",
         OpenxrExtensionStrings = "",
         Version = "1")]
 #endif
     public class RuntimeDebuggerOpenXRFeature : OpenXRFeature
     {
+#if LIFECYCLE_APIS_AVAILABLE
+        // Constant message-routing identifiers, never mutated at runtime.
+        [NoAutoStaticsCleanup]
+#endif
         internal static readonly Guid kEditorToPlayerRequestDebuggerOutput = new Guid("B3E6DED1-C6C7-411C-BE58-86031A0877E7");
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         internal static readonly Guid kPlayerToEditorSendDebuggerOutput = new Guid("B3E6DED1-C6C7-411C-BE58-86031A0877E8");
 
         /// <summary>

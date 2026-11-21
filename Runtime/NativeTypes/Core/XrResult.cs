@@ -3,8 +3,38 @@ using System;
 namespace UnityEngine.XR.OpenXR.NativeTypes
 {
     /// <summary>
-    /// XR Results returned by XR subsystem callbacks
+    /// Represents OpenXR's `XrResult`, which is the return type of all OpenXR function calls.
     /// </summary>
+    /// <remarks>
+    /// Results can fall into three categories:
+    ///
+    /// <list type="bullet">
+    /// <item>
+    /// <term><b>Unqualified Success</b>: </term>
+    /// <description>The function executed without issue. <see cref="Success"/> is the only <c>XrResult</c> in this category.</description>
+    /// </item>
+    /// <item>
+    /// <term><b>Qualified success</b>: </term>
+    /// <description>The function didn't report an error, but the result might not be what you expected.
+    /// For example, sending a haptic impulse to a controller requires an active session and gives the
+    /// <c>XrResult</c>, <see cref="SessionNotFocused"/>, if your app doesn't have focus.
+    /// While the result isn't considered an error, the haptic signal isn't sent to the controller, either.
+    /// Qualified success results typically occur because of the state of the device or runtime. The same
+    /// function call could execute successfully in other conditions.</description>
+    /// </item>
+    /// <item>
+    /// <term><b>Error</b>: </term>
+    /// <description>The function encountered a runtime failure. Error results typically occur because a device
+    /// doesn't support a feature, a required permission hasn't been obtained, or you invoked the function incorrectly.</description>
+    /// </item>
+    /// </list>
+    /// Use the <see cref="XrResultExtensions"/> methods,
+    /// <see cref="XrResultExtensions.IsUnqualifiedSuccess(XrResult)"/>,
+    /// <see cref="XrResultExtensions.IsSuccess(XrResult)"/>, and
+    /// <see cref="XrResultExtensions.IsError(XrResult)"/> to determine the category of a result.
+    /// Note that both <c>IsUnqualifiedSuccess()</c> and <c>IsSuccess()</c> return <c>true</c> for the <see cref="Success"/> result.
+    /// </remarks>
+    /// <seealso href="https://registry.khronos.org/OpenXR/specs/1.0/html/xrspec.html#return-codes">OpenXR core API Return Codes</seealso>
     public enum XrResult
     {
         /// <summary>
@@ -13,7 +43,7 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         Success = 0,
 
         /// <summary>
-        /// The specified timeout time occurred before the operation could complete.
+        /// Obsolete. Use <see cref="TimeoutExpired"/> instead.
         /// </summary>
         [Obsolete("This value is misspelled and therefore deprecated in OpenXR Plug-in version 1.14.0. Use TimeoutExpired instead.", false)]
         TimeoutExpored = 1,
@@ -297,7 +327,7 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         /// Insufficient permissions. This error is included for use by vendor extensions. The precise definition of
         /// `PermissionInsufficient` and actions possible by the developer or user to resolve it can vary by platform,
         /// extension or function. The developer should refer to the documentation of the function that returned the
-        /// error code and extension it was defined.
+        /// error code and extension in which it was defined.
         /// </summary>
         PermissionInsufficient = -1000710000,
 
@@ -307,7 +337,7 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         AndroidThreadSettingsIdInvalidKHR = -1000003000,
 
         /// <summary>
-        /// `xrSetAndroidApplicationThreadKHR` failed setting the thread attributes/priority. (Added by the `XR_KHR_android_thread_settings` extension)
+        /// Obsolete. Use <see cref="AndroidThreadSettingsFailureKHR"/> instead.
         /// </summary>
         [Obsolete("This enum value is misspelled and therefore deprecated in OpenXR Plug-in version 1.14.0. Use AndroidThreadSettingsFailureKHR instead.", false)]
         AndroidThreadSettingsdFailureKHR = -1000003001,
@@ -573,6 +603,41 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         SpaceCloudStorageDisabledFB = -1000169004,
 
         /// <summary>
+        /// Resource limitation prevented this operation from executing. Recommend retrying, perhaps after a short delay and/or reducing memory consumption. (Added by the XR_META_spatial_entity_persistence extension)
+        /// </summary>
+        SpaceInsufficientResourcesMeta = -1000259000,
+
+        /// <summary>
+        /// Operation could not be completed until resources used are reduced or storage expanded. (Added by the XR_META_spatial_entity_persistence extension)
+        /// </summary>
+        SpaceStorageAtCapacityMeta = -1000259001,
+
+        /// <summary>
+        /// Look around the environment more for space tracking to function. (Added by the XR_META_spatial_entity_persistence extension)
+        /// </summary>
+        SpaceInsufficientViewMeta = -1000259002,
+
+        /// <summary>
+        /// Space operation permission insufficient. Recommend confirming the status of the required permissions needed for using Space APIs. (Added by the XR_META_spatial_entity_persistence extension)
+        /// </summary>
+        SpacePermissionInsufficientMeta = -1000259003,
+
+        /// <summary>
+        /// Operation cancelled due to rate limiting. Recommend retrying after a short delay. (Added by the XR_META_spatial_entity_persistence extension)
+        /// </summary>
+        SpaceRateLimitedMeta = -1000259004,
+
+        /// <summary>
+        /// Environment too dark for tracking to complete operation. (Added by the XR_META_spatial_entity_persistence extension)
+        /// </summary>
+        SpaceTooDarkMeta = -1000259005,
+
+        /// <summary>
+        /// Environment too bright for tracking to complete operation. (Added by the XR_META_spatial_entity_persistence extension)
+        /// </summary>
+        SpaceTooBrightMeta = -1000259006,
+
+        /// <summary>
         /// The provided data buffer did not match the required size. (Added by the `XR_META_passthrough_color_lut` extension)
         /// </summary>
         PassthroughColorLutBufferSizeMismatchMETA = -1000266000,
@@ -673,6 +738,46 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         PlaneDetectionPermissionDeniedEXT = -1000429001,
 
         /// <summary>
+        /// Indicates that the parameters contains multiple trackable types. (Added by the XR_ANDROID_trackables extension)
+        /// </summary>
+        MisMatchingTrackableTypeAndroid = -1000455000,
+
+        /// <summary>
+        /// Indicates that the function is not supported by the given trackable type. (Added by the XR_ANDROID_trackables extension)
+        /// </summary>
+        TrackableTypeNotSupportedAndroid = -1000455001,
+
+        /// <summary>
+        /// XrUuidExt passed to the function was not found to be a persisted anchor. (Added by the XR_ANDROID_device_anchor_persistence extension)
+        /// </summary>
+        AnchorIdNotFoundAndroid = -1000457000,
+
+        /// <summary>
+        /// XrUuidExt passed to the function was already marked to be persisted. (Added by the XR_ANDROID_device_anchor_persistence extension)
+        /// </summary>
+        AnchorAlreadyPersistedAndroid = -1000457001,
+
+        /// <summary>
+        /// Anchor cannot be persisted because it is not tracking. (Added by the XR_ANDROID_device_anchor_persistence extension)
+        /// </summary>
+        AnchorNotTrackingAndroid = -1000457002,
+
+        /// <summary>
+        /// Persisted data stored by this app has not been loaded yet. (Added by the XR_ANDROID_device_anchor_persistence extension)
+        /// </summary>
+        PersistedDataNotReadyAndroid = -1000457003,
+
+        /// <summary>
+        /// The underlying tracking service is not yet ready. (Added by the XR_ANDROID_face_tracking extension)
+        /// </summary>
+        ServiceNotReadyAndroid = -1000458000,
+
+        /// <summary>
+        /// The provided mesh data exceeds the limit supported by the runtime. (Added by the `XR_ANDROID_composition_layer_passthrough_mesh` extension)
+        /// </summary>
+        MeshDataLimitExceededANDROID = -1000462000,
+
+        /// <summary>
         /// Returned by completion function to indicate future is not ready. (Added by the `XR_EXT_future` extension)
         /// </summary>
         FuturePendingEXT = -1000469001,
@@ -708,6 +813,11 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         FacialExpressionPermissionDeniedML = 1000482000,
 
         /// <summary>
+        /// The runtime successfully processed the request, but boundary visibility suppression is not allowed at this time. (Added by the `XR_META_boundary_visibility` extension)
+        /// </summary>
+        BoundaryVisibilitySuppressionNotAllowedMETA = 1000528000,
+
+        /// <summary>
         /// The network request failed. (Added by the `XR_META_colocation_discovery` extension)
         /// </summary>
         ColocationDiscoveryNetworkFailedMETA = -1000571001,
@@ -731,6 +841,16 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         /// The group UUID was not be found within the runtime. (Added by the `XR_META_spatial_entity_group_sharing` extension)
         /// </summary>
         SpaceGroupNotFoundMETA = -1000572002,
+
+        /// <summary>
+        /// Operation not allowed because anchor is not owned by the XrSession in which the function is being called. (Added by the XR_ANDROID_anchor_sharing_export extension)
+        /// </summary>
+        AnchorNotOwnedByCallerAndroid = -1000701000,
+
+        /// <summary>
+        /// The provided image format is not supported by the runtime. (Added by the `XR_ANDROID_trackables_image` extension)
+        /// </summary>
+        ImageFormatUnsupportedANDROID = -1000709000,
 
         /// <summary>
         /// The specified spatial capability is not supported by the runtime or the system. (Added by the `XR_EXT_spatial_entity` extension)
@@ -771,6 +891,61 @@ namespace UnityEngine.XR.OpenXR.NativeTypes
         /// The scope configured for the persistence context is incompatible for the current spatial entity. (Added by the `XR_EXT_spatial_persistence_operations` extension)
         /// </summary>
         SpatialPersistenceScopeIncompatibleEXT = -1000781001,
+
+        /// <summary>
+        /// A format has been passed that is not supported by the runtime. (Added by the `XR_EXT_spatial_image_tracking` extension)
+        /// </summary>
+        SpatialImageFormatUnsupportedEXT = -1000782001,
+
+        /// <summary>
+        /// The data of an input image could not be evaluated successfully according to its input format and planes. (Added by the `XR_EXT_spatial_image_tracking` extension)
+        /// </summary>
+        SpatialImageInvalidEXT = -1000782002,
+
+        /// <summary>
+        /// An input image that requires a `XrSpatialImageSizeEXT` structure has not been provided with one. (Added by the `XR_EXT_spatial_image_tracking` extension)
+        /// </summary>
+        SpatialImageSizeMissingEXT = -1000782003,
+
+        /// <summary>
+        /// Keyless authentication has not been set up for this application. (Added by the `XR_ANDROID_google_cloud_auth` extension)
+        /// </summary>
+        KeylessAuthNotSetupANDROID = -1000787000,
+
+        /// <summary>
+        /// Keyless authentication failed. (Added by the `XR_ANDROID_google_cloud_auth` extension)
+        /// </summary>
+        KeylessAuthFailedANDROID = -1000787001,
+
+        /// <summary>
+        /// The geospatial tracker is not running. (Added by the `XR_ANDROID_geospatial` extension)
+        /// </summary>
+        GeospatialTrackerNotRunningANDROID = -1000789000,
+
+        /// <summary>
+        /// The provided geospatial coordinates are invalid. (Added by the `XR_ANDROID_geospatial` extension)
+        /// </summary>
+        GeospatialCoordinatesInvalidANDROID = -1000789001,
+
+        /// <summary>
+        /// Cloud authentication for geospatial services failed. (Added by the `XR_ANDROID_geospatial` extension)
+        /// </summary>
+        GeospatialCloudAuthFailedANDROID = -1000789002,
+
+        /// <summary>
+        /// The component required to attach a spatial anchor was not found on the specified entity. (Added by the `XR_ANDROID_spatial_entity_bound_anchor` extension)
+        /// </summary>
+        SpatialAnchorAttachableComponentNotFoundANDROID = -1000790001,
+
+        /// <summary>
+        /// The provided spatial anchor entity ID is invalid. (Added by the `XR_ANDROID_spatial_anchor_space` extension)
+        /// </summary>
+        SpatialAnchorEntityIdInvalidANDROID = -1000795001,
+
+        /// <summary>
+        /// The location provided for the surface anchor is not supported. (Added by the `XR_ANDROID_geospatial_anchor` extension)
+        /// </summary>
+        SurfaceAnchorLocationUnsupportedANDROID = -1000797000,
 
         /// <summary>
         /// Provided by `XR_KHR_maintenance1`

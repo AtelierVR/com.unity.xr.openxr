@@ -1,12 +1,14 @@
 #if XR_COMPOSITION_LAYERS
 using System;
 using System.Collections.Generic;
-using System.Reflection.Emit;
 using Unity.Profiling;
-using Unity.XR.CompositionLayers.Extensions;
+using Unity.XR.CompositionLayers;
 using Unity.XR.CompositionLayers.Layers;
 using Unity.XR.CompositionLayers.Provider;
 using Unity.XR.CompositionLayers.Services;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace UnityEngine.XR.OpenXR.CompositionLayers
 {
@@ -21,6 +23,10 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
     /// </remarks>
     public class OpenXRLayerProvider : ILayerProvider, IDisposable
     {
+        // Start with a reasonable capacity that should handle *most* cases.  if someone has more layers
+        // then the list will grow accordingly.
+        readonly List<CompositionLayerManager.LayerInfo> m_LastKnownActiveLayers = new (16);
+
         /// <summary>
         /// An interface used by the <see cref="OpenXRLayerProvider"/> to communicate layer data changes to
         /// registered layer handlers.
@@ -49,7 +55,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
             /// Called by the <see cref="OpenXRLayerProvider"/> when a new <see cref="LayerData"/>
             /// object of the type registered to this <c>ILayerHandler</c> instance has been created.
             /// </summary>
-            /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+            /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
             /// that was just created.</param>
             public void CreateLayer(CompositionLayerManager.LayerInfo layerInfo);
 
@@ -57,14 +63,14 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
             /// Called by the <see cref="OpenXRLayerProvider"/> when a <see cref="LayerData"/> object
             /// of the type registered to this <c>ILayerHandler</c> instance has been destroyed or disabled.
             /// </summary>
-            /// <param name="removedLayerId"> The instance id of the CompositionLayer component that was removed.</param>
+            /// <param name="id"> The unique id of the CompositionLayer component that was removed.</param>
             public void RemoveLayer(int id);
 
             /// <summary>
             /// Called by the <see cref="OpenXRLayerProvider"/> when a <see cref="LayerData"/> object
             /// or any attached extension components have had a member modified.
             /// </summary>
-            /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+            /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
             /// that was modified.</param>
             public void ModifyLayer(CompositionLayerManager.LayerInfo layerInfo);
 
@@ -72,7 +78,7 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
             /// Called every frame by the <see cref="OpenXRLayerProvider"/> for all currently active <see cref="LayerData"/> objects
             /// of the type registered to this <c>ILayerHandler</c> instance.
             /// </summary>
-            /// <param name="layerInfo"> Container for the instance id and CompositionLayer component of the composition layer
+            /// <param name="layerInfo"> Container for the unique id and CompositionLayer component of the composition layer
             /// being set to active.</param>
             public void SetActiveLayer(CompositionLayerManager.LayerInfo layerInfo);
         }
@@ -95,18 +101,30 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
         /// You can use this event to wait for the <c>OpenXRLayerProvider</c> to finish registering its built-in layer handlers
         /// so that you can override them with your own custom layer handlers.
         /// </remarks>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         public static event Action Started;
 
         /// <summary>
         /// Calls the methods in its invocation list when the <c>OpenXRLayerProvider</c> has stopped and is disposed.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         public static event Action Stopped;
 
         /// <summary>
         /// Reports whether the <c>OpenXRLayerProvider</c> has already been created and started.
         /// </summary>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         public static bool isStarted { get; set; }
 
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         static Dictionary<Type, ILayerHandler> LayerHandlers = new Dictionary<Type, ILayerHandler>();
         static readonly ProfilerMarker s_OpenXRLayerProviderCreate = new ProfilerMarker("OpenXRLayerProvider.Create");
         static readonly ProfilerMarker s_OpenXRLayerProviderRemove = new ProfilerMarker("OpenXRLayerProvider.Remove");
@@ -205,8 +223,8 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
 
             if (modifiedLayers != null && modifiedLayers.Count != 0)
             {
-                 foreach (var modified in modifiedLayers)
-                 {
+                foreach (var modified in modifiedLayers)
+                {
                     if (modified.Layer == null)
                         continue;
 
@@ -221,6 +239,46 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
                 }
             }
 
+            var wasKnownListEmpty = m_LastKnownActiveLayers.Count == 0;
+
+            m_LastKnownActiveLayers.Clear();
+            if (activeLayers != null && activeLayers.Count != 0)
+                m_LastKnownActiveLayers.AddRange(activeLayers);
+
+            var isKnownListEmpty = m_LastKnownActiveLayers.Count == 0;
+
+            if (wasKnownListEmpty && !isKnownListEmpty)
+            {
+                // if we have active layers, and we did not before, we will add our callback to the
+                // application's onBeforeRender callback list so that we refresh the active layers
+                // as late as possible prior to the rendering of the layers.
+                Application.onBeforeRender += HandleBeforeRender;
+            }
+            else if (!wasKnownListEmpty && isKnownListEmpty)
+            {
+                // if we no longer have active layers, and we did before, we will remove our callback from the
+                // application's onBeforeRender callback list so that we do not incur unnecessary overhead
+                // in the execution of the frame since no layers are being rendered.
+                Application.onBeforeRender -= HandleBeforeRender;
+            }
+
+            // in the case where we have an empty "known active list" then we will be sure to allow
+            // handlers to get the "OnUpdate()" called from here, since they will *not* be called in the
+            // Application.onBeforeRender callback.
+            if (isKnownListEmpty)
+            {
+                IssueHandlerUpdates();
+            }
+        }
+
+        void HandleBeforeRender()
+        {
+            SetActiveLayersForHandlers(m_LastKnownActiveLayers);
+            IssueHandlerUpdates();
+        }
+
+        void SetActiveLayersForHandlers(List<CompositionLayerManager.LayerInfo> activeLayers)
+        {
             if (activeLayers != null && activeLayers.Count != 0)
             {
                 foreach (var active in activeLayers)
@@ -237,7 +295,10 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
                     }
                 }
             }
+        }
 
+        void IssueHandlerUpdates()
+        {
             foreach (var handler in LayerHandlers.Values)
             {
                 s_OpenXRLayerProviderUpdate.Begin();
@@ -261,6 +322,8 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
             }
 
             LayerHandlers.Clear();
+            OpenXRLayerUtility.ClearCubemapConversionCache();
+            OpenXRLayerUtility.ClearRenderTextureCache();
             isStarted = false;
             Stopped?.Invoke();
         }

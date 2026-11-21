@@ -1,6 +1,6 @@
 {
     "name": "Unity.XR.OpenXR.Features.RuntimeDebugger.Editor",
-    "rootNamespace": "",
+    "rootNamespace": "UnityEditor.XR.OpenXR.Features.RuntimeDebugger",
     "references": [
         "GUID:784a7033de40af04db4f8c4de440f481",
         "GUID:4847341ff46394e83bb78fbd0652937e",
@@ -15,6 +15,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "Unity",
+            "expression": "6000.5.0a9",
+            "define": "LIFECYCLE_APIS_AVAILABLE"
+        }
+    ],
     "noEngineReferences": false
 }

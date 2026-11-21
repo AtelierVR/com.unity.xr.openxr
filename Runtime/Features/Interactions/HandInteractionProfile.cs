@@ -24,7 +24,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
     /// </summary>
 #if UNITY_EDITOR
     [UnityEditor.XR.OpenXR.Features.OpenXRFeature(UiName = "Hand Interaction Profile",
-        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.WSA, BuildTargetGroup.Android},
+        BuildTargetGroups = new[] { BuildTargetGroup.Standalone, BuildTargetGroup.Android},
         Company = "Unity",
         Desc = "Add hand interaction profile for hand tracking input device.",
         DocumentationLink = Constants.k_DocumentationManualURL + "features/handinteractionprofile.html",
@@ -129,7 +129,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             /// <summary>
             /// A [QuaternionControl](xref:UnityEngine.InputSystem.Controls.QuaternionControl) required for backwards compatibility with the XRSDK layouts. This is the device orientation. This value is equivalent to mapping gripPose/rotation.
             /// </summary>
-            [Preserve, InputControl(offset = 20, noisy = true, alias = "gripRotation")]
+            [Preserve, InputControl(offset = 20, noisy = true, aliases = new[] { "gripRotation", "gripOrientation" })]
             new public QuaternionControl deviceRotation { get; private set; }
             /// <summary>
             /// A [Vector3Control](xref:UnityEngine.InputSystem.Controls.Vector3Control) required for backwards compatibility with the XRSDK layouts. This is the aim position. This value is equivalent to mapping aimPose/position.
@@ -139,7 +139,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             /// <summary>
             /// A [QuaternionControl](xref:UnityEngine.InputSystem.Controls.QuaternionControl) required for backwards compatibility with the XRSDK layouts. This is the aim orientation. This value is equivalent to mapping aimPose/rotation.
             /// </summary>
-            [Preserve, InputControl(offset = 80, noisy = true)]
+            [Preserve, InputControl(offset = 80, noisy = true, alias = "pointerOrientation")]
             public QuaternionControl pointerRotation { get; private set; }
             /// <summary>
             /// A [Vector3Control](xref:UnityEngine.InputSystem.Controls.Vector3Control) required for backwards compatibility with the XRSDK layouts. This is the poke position. This value is equivalent to mapping pokePose/position.
@@ -163,7 +163,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
             public QuaternionControl pinchRotation { get; private set; }
 
             /// <summary>
-            /// Internal call used to assign controls to the the correct element.
+            /// Internal call used to assign controls to the correct element.
             /// </summary>
             protected override void FinishSetup()
             {
@@ -218,7 +218,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// </summary>
         public const string pinch = "/input/pinch_ext/pose";
         /// <summary>
-        /// Constant for a float interaction binding '.../input/pinch_ext/value' OpenXR Input Binding. Used by input subsystem to bind actions to physical inputs.
+        /// Constant for a float or boolean interaction binding '.../input/pinch_ext/value' OpenXR Input Binding. Used by input subsystem to bind actions to physical inputs.
         /// </summary>
         public const string pinchValue = "/input/pinch_ext/value";
         /// <summary>
@@ -226,7 +226,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// </summary>
         public const string pinchReady = "/input/pinch_ext/ready_ext";
         /// <summary>
-        /// Constant for a float interaction binding '.../input/aim_activate_ext/value' OpenXR Input Binding. Used by input subsystem to bind actions to physical inputs.
+        /// Constant for a float or boolean interaction binding '.../input/aim_activate_ext/value' OpenXR Input Binding. Used by input subsystem to bind actions to physical inputs.
         /// </summary>
         public const string pointerActivateValue = "/input/aim_activate_ext/value";
         /// <summary>
@@ -234,7 +234,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// </summary>
         public const string pointerActivateReady = "/input/aim_activate_ext/ready_ext";
         /// <summary>
-        /// Constant for a float interaction binding '.../input/grasp_ext/value' OpenXR Input Binding. Used by input subsystem to bind actions to physical inputs.
+        /// Constant for a float or boolean interaction binding '.../input/grasp_ext/value' OpenXR Input Binding. Used by input subsystem to bind actions to physical inputs.
         /// </summary>
         public const string graspValue = "/input/grasp_ext/value";
         /// <summary>
@@ -252,10 +252,18 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
         /// <inheritdoc/>
         protected internal override bool OnInstanceCreate(ulong instance)
         {
+            // no-op; we want to delay the call to base.OnInstanceCreate() until OnExtensionsReady().
+            return true;
+        }
+
+        /// <inheritdoc/>
+        protected internal override bool OnExtensionsReady(ulong instance)
+        {
             // Requires hand tracking extension
-            if (!OpenXRRuntime.IsExtensionEnabled(extensionString))
+            if (!OpenXRRuntime.IsSystemExtensionEnabled(extensionString))
                 return false;
 
+            // calling OnInstanceCreate here is intentional; the operation simply happens at a slightly later time.
             return base.OnInstanceCreate(instance);
         }
 
@@ -324,7 +332,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                     new ActionConfig()
                     {
                         name = "devicePose",
-                        localizedName = "Grip Pose",
+                        localizedName = "Device Pose",
                         type = ActionType.Pose,
                         usages = new List<string>()
                         {
@@ -358,7 +366,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Poke Pose
+                    // Poke Pose
                     new ActionConfig()
                     {
                         name = "PokePose",
@@ -377,7 +385,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Pinch Pose
+                    // Pinch Pose
                     new ActionConfig()
                     {
                         name = "PinchPose",
@@ -396,7 +404,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Pinch Value
+                    // Pinch Value
                     new ActionConfig()
                     {
                         name = "PinchValue",
@@ -415,7 +423,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Pinch Touched
+                    // Pinch Touched
                     new ActionConfig()
                     {
                         name = "PinchTouched",
@@ -434,7 +442,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Pinch Ready
+                    // Pinch Ready
                     new ActionConfig()
                     {
                         name = "PinchReady",
@@ -453,7 +461,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Pointer Activate Value
+                    // Pointer Activate Value
                     new ActionConfig()
                     {
                         name = "PointerActivateValue",
@@ -472,7 +480,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Pointer Activated
+                    // Pointer Activated
                     new ActionConfig()
                     {
                         name = "PointerActivated",
@@ -491,7 +499,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Pointer Activate Ready
+                    // Pointer Activate Ready
                     new ActionConfig()
                     {
                         name = "PointerActivateReady",
@@ -529,7 +537,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Grasp Firm
+                    // Grasp Firm
                     new ActionConfig()
                     {
                         name = "GraspFirm",
@@ -548,7 +556,7 @@ namespace UnityEngine.XR.OpenXR.Features.Interactions
                             }
                         }
                     },
-                    //Grasp Ready
+                    // Grasp Ready
                     new ActionConfig()
                     {
                         name = "GraspReady",

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.Callbacks;
@@ -15,6 +16,9 @@ using Unity.XR.CoreUtils.Editor;
 using UnityEditor.XR.Management;
 using UnityEngine.XR.Management;
 using UnityEngine;
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 
 [assembly: InternalsVisibleTo("UnityEditor.XR.OpenXR.Tests")]
@@ -22,9 +26,19 @@ namespace UnityEditor.XR.OpenXR
 {
     internal class OpenXRProjectValidationRulesSetup
     {
+        const string k_FeaturesRefreshedSessionKey = "com.unity.xr.openxr.featuresRefreshed";
+
+#if LIFECYCLE_APIS_AVAILABLE
+        // Static lookup table populated once at declaration and never mutated.
+        [NoAutoStaticsCleanup]
+#endif
         static BuildTargetGroup[] s_BuildTargetGroups =
             ((BuildTargetGroup[])Enum.GetValues(typeof(BuildTargetGroup))).Distinct().ToArray();
 
+#if LIFECYCLE_APIS_AVAILABLE
+        // Editor UI selection state, unrelated to Play mode sessions.
+        [NoAutoStaticsCleanup]
+#endif
         static BuildTargetGroup s_SelectedBuildTargetGroup = BuildTargetGroup.Unknown;
 
         internal const string OpenXRProjectValidationSettingsPath = "Project/XR Plug-in Management/Project Validation";
@@ -32,6 +46,23 @@ namespace UnityEditor.XR.OpenXR
         [InitializeOnLoadMethod]
         static void OpenXRProjectValidationCheck()
         {
+            if (UnityEditor.MPE.ProcessService.level != UnityEditor.MPE.ProcessLevel.Main || AssetDatabase.IsAssetImportWorkerProcess())
+                return;
+
+            if (UnityEngine.Application.isBatchMode)
+            {
+                UpdateOpenXRProjectValidation();
+            }
+            else
+            {
+                EditorApplication.update += UpdateOpenXRProjectValidation;
+            }
+        }
+
+        static void UpdateOpenXRProjectValidation()
+        {
+            EditorApplication.update -= UpdateOpenXRProjectValidation;
+
             UnityEditor.PackageManager.Events.registeredPackages += (packageRegistrationEventArgs) =>
             {
                 // In the Player Settings UI we have to delay the call one frame to let OpenXRSettings constructor to get initialized
@@ -44,7 +75,10 @@ namespace UnityEditor.XR.OpenXR
                 };
             };
 
-            AddOpenXRValidationRules();
+            if (!UnityEngine.Application.isBatchMode)
+            {
+                AddOpenXRValidationRules();
+            }
         }
 
         private static bool HasXRPackageVersionChanged(PackageRegistrationEventArgs packageRegistrationEventArgs)
@@ -115,16 +149,23 @@ namespace UnityEditor.XR.OpenXR
 
         static void AddOpenXRValidationRules()
         {
+            var isRefreshedThisSession = SessionState.GetBool(k_FeaturesRefreshedSessionKey, false);
+
             foreach (var buildTargetGroup in s_BuildTargetGroups)
             {
-                bool isOpenXRSupportedPlatform = buildTargetGroup == BuildTargetGroup.Standalone || buildTargetGroup == BuildTargetGroup.Android || buildTargetGroup == BuildTargetGroup.WSA;
+                bool isOpenXRSupportedPlatform = buildTargetGroup == BuildTargetGroup.Standalone || buildTargetGroup == BuildTargetGroup.Android;
                 if (!isOpenXRSupportedPlatform)
                     continue;
 
-                var coreIssues = new List<BuildValidationRule>()
+                // Only refresh features the first time the Editor is opened.
+                if (!isRefreshedThisSession)
+                    Features.FeatureHelpers.RefreshFeatures(buildTargetGroup);
+
+                var coreIssues = new List<BuildValidationRule>();
+                if (buildTargetGroup == BuildTargetGroup.Android)
                 {
-                    VulkanOffscreenSwapchainAndroidValidationRule()
-                };
+                    coreIssues.Add(VulkanOffscreenSwapchainAndroidValidationRule());
+                }
                 var issues = new List<OpenXRFeature.ValidationRule>();
                 OpenXRProjectValidation.GetAllValidationIssues(issues, buildTargetGroup);
 
@@ -135,11 +176,14 @@ namespace UnityEditor.XR.OpenXR
 
                 BuildValidator.AddRules(buildTargetGroup, coreIssues);
             }
+
+            if (!isRefreshedThisSession)
+                SessionState.SetBool(k_FeaturesRefreshedSessionKey, true);
         }
 
         static BuildValidationRule VulkanOffscreenSwapchainAndroidValidationRule()
         {
-            // validation rule to inform user that main display will be disabled on all platofmr when
+            // Validation rule to inform user that main display will be disabled on all platforms when the
             // OpenXREditorSettings.VulkanOffscreenSwapchainNoMainDisplay setting is enabled.
             return new BuildValidationRule
             {
@@ -159,7 +203,7 @@ namespace UnityEditor.XR.OpenXR
                     if (generalSettings.Manager == null)
                         return true;
 
-                    // check whether any other Android loader are enabled besides OpenXR
+                    // Check whether any other Android loader is enabled besides OpenXR
                     return generalSettings.Manager.activeLoaders.Count == 1;
                 },
                 FixItMessage = $"Disables the Offscreen Rendering Only (Vulkan) setting in Project Settings > XR Plug-in Management > OpenXR.",

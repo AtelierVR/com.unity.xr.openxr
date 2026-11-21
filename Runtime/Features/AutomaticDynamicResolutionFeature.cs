@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine.Rendering;
 #if UNITY_RENDER_PIPELINES_UNIVERSAL
@@ -7,6 +6,9 @@ using UnityEngine.Rendering.Universal;
 
 #if UNITY_EDITOR
 using UnityEditor;
+#endif
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
 #endif
 
 namespace UnityEngine.XR.OpenXR.Features
@@ -19,7 +21,7 @@ namespace UnityEngine.XR.OpenXR.Features
         UiName = k_UIName,
         Desc = @"Automatic Viewport Dynamic Resolution",
         Company = "Unity",
-        DocumentationLink = "",
+        DocumentationLink = Constants.k_DocumentationManualURL + "features/automaticdynamicresolution.html",
         OpenxrExtensionStrings = k_OpenXRRequestedExtensions,
         Version = "1.0.0",
         BuildTargetGroups = new[] { BuildTargetGroup.Android },
@@ -136,6 +138,9 @@ namespace UnityEngine.XR.OpenXR.Features
         /// Call <see cref="SetUsingSuggestedResolutionScale"/> to change this value.
         /// Only the getter is public.
         /// </remarks>
+#if LIFECYCLE_APIS_AVAILABLE
+        [NoAutoStaticsCleanup]
+#endif
         public static bool usingSuggestedResolutionScale { get; private set; } = true;
 
         /// <inheritdoc />
@@ -147,7 +152,7 @@ namespace UnityEngine.XR.OpenXR.Features
             Internal_SetUsingSuggestedResolutionScale(usingSuggestedResolutionScale);
             Internal_SetMinMaxScalerResolution(minResolutionScalar, maxResolutionScalar);
 
-            var displaySubsystem = GetFirstDisplaySubsystem();
+            var displaySubsystem = OpenXRUtility.GetFirstDisplaySubsystem();
             if (displaySubsystem != null)
                 displaySubsystem.scaleOfAllRenderTargets = maxResolutionScalar;
 #if UNITY_RENDER_PIPELINES_UNIVERSAL
@@ -188,19 +193,6 @@ namespace UnityEngine.XR.OpenXR.Features
             Internal_SetUsingSuggestedResolutionScale(usingSuggestedScale);
         }
 
-        /// <summary>
-        /// A helper to return the first available XRDisplaySubsystem.
-        /// </summary>
-        static XRDisplaySubsystem GetFirstDisplaySubsystem()
-        {
-            List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
-            SubsystemManager.GetSubsystems(displays);
-            if (displays.Count == 0)
-                return null;
-
-            return displays[0];
-        }
-
 #if UNITY_EDITOR
         [CustomEditor(typeof(AutomaticDynamicResolutionFeature))]
         internal class DynamicResolutionSettingsEditor : Editor
@@ -208,11 +200,18 @@ namespace UnityEngine.XR.OpenXR.Features
             // variables to store the state of the min resolution scalar slider
             private float prevMinResolutionScalar;
             private SerializedProperty minResolutionScalar;
+#if LIFECYCLE_APIS_AVAILABLE
+            // Static UI label cache; content never changes at runtime.
+            [NoAutoStaticsCleanup]
+#endif
             static GUIContent s_MinResolutionLabel = EditorGUIUtility.TrTextContent("Min Resolution Scalar");
 
             // variables to store the state of the max resolution scalar slider
             private float prevMaxResolutionScalar;
             private SerializedProperty maxResolutionScalar;
+#if LIFECYCLE_APIS_AVAILABLE
+            [NoAutoStaticsCleanup]
+#endif
             static GUIContent s_MaxResolutionLabel = EditorGUIUtility.TrTextContent("Max Resolution Scalar");
 
             void OnEnable()

@@ -9,28 +9,287 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 > When updating the Changelog, please ensure we follow the standards for ordering headers as outlined here: [US-0039](https://standards.ds.unity3d.com/Standards/US-0039/). Specifically: Under ## headers, ### \<type\> headers are listed in this order: Added, Changed, Deprecated, Removed, Fixed, Security
 -->
 
-## [1.16.1] - 2025-11-21
+## [1.19.0] - 2026-10-16
+
+### Added
 
 ### Changed
 
+* Changed static image layers that use a single texture for both eyes to stop acquiring a new swapchain image every frame once their images are written, removing per-frame swapchain work for layers whose content doesn't change.
+
+### Deprecated
+
+### Removed
+
+* Removed incorrect validation rules that used upscaling.
+
+### Fixed
+
+* Fixed a build asset version error that would sometimes appear for the openxrpackagesettings.asset when upgrading the OpenXR package.
+* Fixed issue in the Sample Starter Assets where the right hand would not be visible.
+* Fixed Symmetric Projection being silently disabled on runtimes that do not support the `XR_FB_foveation` and `XR_FB_foveation_configuration` extensions. This dependency was removed in 1.13.0 but was reintroduced when Symmetric Projection was moved into an extension. `XR_FB_foveation`, `XR_FB_foveation_configuration` and `XR_FB_swapchain_update_state` are no longer enabled by default, and are only enabled when a feature such as Foveated Rendering requests them.
+* Fixed a desync that could happen between depth imageRect size and color imageRect size.
+* Fixed static composition layers flickering between old frames when their texture content was updated with the Source Textures **Dynamic Texture** option turned off at runtime.
+* Fixed `CopyFromSource` mipmapped composition layers appearing upside down and mirrored on graphics APIs whose texture coordinates start at the top (such as Direct3D and Vulkan).
+* Fixed issue in the Sample Starter Assets to properly navigate scenes using the scene navigator.
+* Fixed an issue where OpenXR Plug-in would save changes to all assets in your project on domain reloads, when it should have only saved changes to its OpenXR Settings asset.
+* Fixed incorrect left and right eye poses reported by the HMD while the head was moving. Eye positions did not follow the head's rotation, and eye rotations were wrong on devices whose views are rotated relative to the head.
+
+### Security
+
+## [1.19.0-pre.2] - 2026-10-02
+
+### Added
+
+* Added mipmap support for composition layers with the `CopyFromSource` and `AutoGenerate` mip modes on Local Texture layers. Applies to Quad, Cylinder, Cube, and Equirect layers, and requires Unity 6000.7.0a4 or newer.
+* Added the Meta Temporal Pixel Synthesis feature, which uses the `XR_META_temporal_pixel_synthesis` extension to let the runtime apply temporal anti-aliasing and upscaling to your rendered frames. Moving this work to the runtime can improve performance compared with performing it in your application. Refer to [Temporal Pixel Synthesis](xref:openxr-temporal-pixel-synthesis).
+* Added [`FoveatedRenderingFeature.skipFDMForFinalPassesSRP`](xref:UnityEngine.XR.OpenXR.Features.FoveatedRenderingFeature.skipFDMForFinalPassesSRP), which stops Unity from attaching a fragment density map to the `FinalBlit` and `UberPost` passes of the Universal Render Pipeline (URP). Unity enables it by default on Meta Quest, which can reduce GPU frame time. Requires Unity 6.7 or newer. Refer to [Use the SRP foveation API](xref:openxr-foveated-rendering-srp-api).
+* Added native types for the hand tracking extension `XR_META_hand_tracking_unextrapolated_poses`.
+
+### Fixed
+
+* Fixed error log that appeared after reimporting Meshing Subsystem Feature.
+* Fixed composition layer static fields, events, and caches being reported as errors by the Unity 6.7 statics-cleanup analyzer.
+* Fixed composition layer textures appearing vertically flipped on graphics APIs whose texture coordinates start at the top (such as Metal, Direct3D and Vulkan) when the copy-texture transfer path was used. These transfers now fall back to `Graphics.Blit`, which preserves the upright orientation.
+* Fixed Equirect composition layers so that partial-sphere configurations render correctly and match the Editor emulation preview. Requires XR Composition Layers 2.6.0 or newer.
+* Fixed compile error in temporal pixel synthesis feature code.
+* Fixed a `NullReferenceException` thrown when loading OpenXR settings or building a player while the OpenXR Package Settings asset contains a feature whose script is missing, which can happen after removing a package that provided an OpenXR feature.
+* Fixed OpenXR features that do not define `BuildTargetGroups` in their `OpenXRFeatureAttribute` disappearing from the OpenXR Project Settings window. Omitting `BuildTargetGroups` once again means that the feature supports every build target group.
+* Fixed how temporal pixel synthesis works with quad views.
+* Fixed a possible compiler error in Unity 6.6 when this package is used in combination with XR Plug-in Management 4.7.0 or newer.
+* Fixed Hand Interaction Poses input devices not having poke pose and pinch pose usages set. They now match Hand Interaction Profile input devices. This allows poke and pinch poses to be queried through the `InputDevice.TryGetFeatureValue` API.
+* Fixed Hand Interaction Profile `devicePose` control to use the correct localized name that matches other input devices.
+* Fixed a crash on the CoreCLR scripting backend caused by managed callback delegates being garbage collected while native code still held their function pointers. Delegates passed to the OpenXR native plugin are now rooted in static fields for the lifetime of the process.
+* Fixed a `KeyNotFoundException` thrown when a composition layer was removed while its swapchain creation request was still in flight. The swapchain callbacks now verify that the layer is still present before processing the result.
+* Fixed the Play Mode OpenXR Runtime selector throwing `PlatformNotSupportedException` and `NullReferenceException` on macOS when the Editor runs on CoreCLR, which doesn't support the Windows Registry on non-Windows platforms.
+
+## [1.19.0-pre.1] - 2026-08-12
+
+### Added
+
+* Added support for the Composition Layers Dynamic Texture option, rewriting a dynamic layer's swapchain image every frame so textures updated externally on the GPU no longer appear static. Requires XR Composition Layers 2.6.0 or newer.
+* Added `XrHandTrackingDataSourceEXT.UnobstructedWideMotion` to support the `XR_META_hand_tracking_wide_motion_mode2` extension.
+* Added support for the following OpenXR extensions to the [OpenXR Native API](xref:openxr-native-api):
+  * [XR_ANDROID_spatial_component_subsumed_by](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_ANDROID_spatial_component_subsumed_by)
+  * [XR_ANDROID_spatial_discovery_raycast](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_ANDROID_spatial_discovery_raycast)
+  * [XR_ANDROID_spatial_entity_bound_anchor](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_ANDROID_spatial_entity_bound_anchor)
+  * `XR_EXT_spatial_image_tracking` (not yet part of the public spec)
+* Added a dynamic foveation toggle to `FoveatedRenderingFeature`, which allows the OpenXR runtime to vary the amount of foveation it applies, up to the foveation level your application sets, on devices that support it. You can find this setting in the `FoveatedRenderingFeature` project settings view as **Dynamic Foveation (Vulkan)**. Refer to [Use dynamic foveation](xref:openxr-foveated-rendering-dynamic).
+* Added `FoveatedRenderingFeature.DynamicFoveationEnabled` to turn dynamic foveation on or off through script.
+* Added the `XR_FB_foveation_configuration` native types `XrFoveationLevelFB`, `XrFoveationDynamicFB`, and `XrFoveationLevelProfileCreateInfoFB`.
+
+### Changed
+
+* Composition layer texture transfer now uses `Graphics.CopyTexture` instead `Graphics.Blit` if copy preconditions are met. `Graphics.Blit` remains as the fallback path.
+* Updated OpenXR specification libraries and headers to version 1.1.62.
+
+### Fixed
+
+* Fixed `OpenXRCustomLayerHandler` continuing to render video and RenderTexture composition layers every frame after they became inactive without being removed.
+* Fixed the D-Pad Binding, Palm Pose, and Hand Interaction Poses features not reporting a Project Validation error when none of the enabled interaction profiles can be augmented by them.
+
+## [1.18.0] - 2026-08-04
+
+### Added
+
+* Added `gripOrientation` and `pointerOrientation` as aliases for `deviceRotation` and `pointerRotation` in `HandInteractionProfile`.
+* Added `palmOrientation` as an alias for `palmRotation` in `PalmPoseInteraction`.
+
+### Changed
+
+* Changed [`AndroidMouseInteractionProfile.AndroidMouseInteraction`](xref:UnityEngine.XR.OpenXR.Features.Interactions.AndroidMouseInteractionProfile.AndroidMouseInteraction) to have its `aim` control type declared as either `UnityEngine.InputSystem.XR.PoseControl` or `UnityEngine.XR.OpenXR.Input.PoseControl` based on `USE_INPUT_SYSTEM_POSE_CONTROL` in Scripting Define Symbols under Player settings, matching the other interaction input devices. This is potentially a breaking change if you did not opt-in to the Project Validation rule "Switch to use InputSystem.XR.PoseControl instead of OpenXR.Input.PoseControl, which will be deprecated in a future release." If you were referencing the `aim` property directly through scripting, or reading the value of an input action with a binding to that control, you may need to adjust the type of struct you read.
+
+### Removed
+
+* Removed redundant `palmPosition` and `palmRotation` aliases from `devicePosition` and `deviceRotation` in `PalmPoseInteraction`.
+
+### Fixed
+
+* Fixed `XrSpaceLocationFlags` and `XrViewStateFlags` underlying type to `ulong` (`XrFlags64`) so their sizes match the OpenXR spec.
+* Fixed `XrSpatialPersistenceDataEXT` to use 4-byte alignment instead of 8-byte alignment, correctly aligning its size with the OpenXR C ABI.
+* Fixed [`PalmPoseInteraction.PalmPose`](xref:UnityEngine.XR.OpenXR.Features.Interactions.PalmPoseInteraction.PalmPose) input device not finishing setup of all input control properties where the input control properties other than `palmPose` were `null`.
+* Fixed `OpenXRHmd` input device not finishing setup of the `userPresence` input control property.
+* Fixed crash when using the XR_KHR_vulkan_enable2 extension, Vulkan, and OpenXR on an in-Editor app.
+* Fixed some input devices not setting up the `StickControl`/`Vector2Control` input control properties correctly when `USE_STICK_CONTROL_THUMBSTICKS` scripting define symbol was not defined in the project.
+* Fixed `OpenXRCustomLayerHandler` continuing to render video and RenderTexture composition layers every frame after they became inactive without being removed.
+* Fixed several regressions from package version 1.17.0 caused by "Fixed compilation errors when OpenXR was present in Unity projects targeting non-XR supported platforms.":
+  * Fixed the Android Mouse Interaction (OpenXR) [`AndroidMouseInteractionProfile.AndroidMouseInteraction`](xref:UnityEngine.XR.OpenXR.Features.Interactions.AndroidMouseInteractionProfile.AndroidMouseInteraction) input device not having the `aim` property.
+  * Fixed the [`OpenXRDevice`](xref:UnityEngine.XR.OpenXR.Input.OpenXRDevice) not setting `{LeftHand}`/`{RightHand}` input device usages. This affects some derived input devices such as Hand Interaction Poses (OpenXR) ([`HandCommonPosesInteraction.HandInteractionPoses`](xref:UnityEngine.XR.OpenXR.Features.Interactions.HandCommonPosesInteraction.HandInteractionPoses)).
+  * Fixed the `OpenXRDevice` not being registered with the Input System as a base layout.
+  * Fixed some conditions for enabling Project Validation rules related to D-Pad Binding and Palm Pose features when only the Eye Gaze Interaction Profile is enabled.
+* Fixed an issue where package setting assets would be refreshed on Unity Editor startup, causing import errors. This was implemented by separating refreshing OpenXR Features from querying OpenXR Features.
+* Fixed compilation errors caused by lack of StaticCleanup attributes in Unity 6.7.
+
+### Security
+
+## [1.18.0-pre.2] - 2026-06-16
+
+### Fixed
+
+* Fixed issue where "Use OpenXR Time" setting was not applied before subsystem started up.
+* Fixed a problem so that we are now setting "GPUAppLastFrameTime" and "GPUCompositorLastFrameTime" as seconds instead of milliseconds into XRStats.
+* Fixed compilation in Unity 6.0 due to missing `GetEntityId` method when the XR Composition Layers package is also installed.
+
+## [1.18.0-pre.1] - 2026-06-02
+
+### Added
+
+* Added a Starter Assets sample used to unify future OpenXR samples.
+* Reworked the OpenXR Controller sample and added new Graphics and Tracking Origin Mode samples.
+* Added Manual Documentation for the Runtime Debugger feature.
+* Added MetaOpenXRHandMeshData feature for accessing hand mesh geometry via `XR_FB_hand_tracking_mesh`. Supports Meta Quest and Android XR devices.
+* Added `ToString` overrides for the following types:
+  * `XrSpatialCapabilityConfigurationAnchorEXT`
+  * `XrSpatialCapabilityConfigurationAprilTagEXT`
+  * `XrSpatialCapabilityConfigurationArucoMarkerEXT`
+  * `XrSpatialCapabilityConfigurationMicroQrCodeEXT`
+  * `XrSpatialCapabilityConfigurationQrCodeEXT`
+  * `XrSpatialCapabilityConfigurationPlaneTrackingEXT`
+* Added native types for hand tracking extensions XR_EXT_hand_tracking, XR_EXT_hand_joints_motion_range, XR_EXT_hand_tracking_data_source.
+* Added convenience overloads to the OpenXR native API that allow you to get spatial buffer data without constructing an `XrSpatialBufferGetInfoEXT` struct yourself.
+* Added `OpenXRResultStatus.StatusCode.NotFound` and `OpenXRResultStatus.StatusCode.NotTracking` as additional error codes that can be returned by calls to the OpenXR Native API.
+* Added support for `XR_ANDROID_enumerate_system_extension_properties` to query whether the current
+  system configuration supports a particular extension via `OpenXRRuntime.IsSystemExtensionEnabled`.
+* Added Individual, Left and Right Target Eye option to Composition Layers, allowing per-eye textures for standard Quad, Cylinder, Equirect, and Cube layers.
+* Added built-in support for `XR_FB_eye_tracking_social`, exposing per-eye social gaze data as a Unity XR input device.
+* Added internal native API support for dynamically disabling Fragment Density Map (FDM) attachments at foveation level 0 (SRP Foveation).
+
+### Changed
+* Certain interaction profiles now test if hardware support is available on the system if the `XR_ANDROID_enumerate_system_properties` extension is available. Affected interaction profiles: hand, palm pose, hand common poses, D-pad, mouse.
+
+* Updated minimum supported editor version to 6000.0.
+* Changed behavior of Meta Quest build profile to automatically enable suggested controllers and Meta Quest Support.
+* Updated Hand Mesh Data documentation to clarify the exact feature label in OpenXR Project Settings, supported build targets (Android and Standalone), and automatic Android manifest configuration details.
+* Use OpenXR Delta Time opts to not use the deltaTime value provided by the runtime when the setting is false.
+* Changed behavior of Quad Views to allow developers to selectively use eye tracking.
+
+### Fixed
+
+* Fixed a SIGSEGV crash so native textures are now safely cleaned up during graphics subsystem shutdown.
+* Fixed the Composition Layers Support project validation rule so dual-platform projects can disable the feature on platforms that do not use composition layers.
+* Fixed `XRDisplaySubsystem.contentProtectionEnabled` getter always returning false on OpenXR, and fixed the property having no effect on Meta Quest screen casting.
+* Fixed the "Meta Quest supports Thin Link Time Optimization" Project Validation to be an automatic Fix type instead of an Edit type.
+* Fixed the default foveated-rendering eye center being placed at the wrong location for each eyes, on PC Vulkan/DX12.
+* Fixed crash caused by attempting to access assetdatabase during an InitializeOnLoad attribute method.
+* Fixed API Layers window rendering issue such that it renders without throwing `NullReferenceException`. ([UUM-141166](https://issuetracker.unity3d.com/issues/openxr-api-layers-window-is-not-rendered-and-nullreferenceexception-errors-are-thrown-when-the-api-layers-window-is-opened))
+
+## [1.17.0] - 2026-04-09
+
+### Added
+
+* Added the Enable System Keyboard setting to the Meta Quest Feature configuration under Manifest Settings. ([UUM-135656](https://issuetracker.unity3d.com/product/unity/issues/guid/UUM-135656))
+* Added `XrStructureType.EventDataGlobalDimmingLevelChangedAndroid` to support the `XR_ANDROID_global_passthrough_dimming` extension.
+* Added analytics to track active build target when reported in Editor.
+* Added documentation for the [Debug Utils](xref:openxr-debug-utils) feature.
+
+### Changed
+* Set `Use OpenXR Predicted Time` to `true` by default.
+* Changed the default `Foveated Rendering Method` to the SRP API.
+
+### Fixed
+
+* Fixed an issue in Enabled Interaction Profile where "+" is active even if there are no available build profiles left.
+* Fixed issue with an empty visible mesh. ([UUM-135831](https://issuetracker.unity3d.com/product/unity/issues/guid/UUM-135831))
+* Fixed Help Box in OpenXR settings to comply with U6.5 designs
+* Fixed Mono-API deprecation warning for AppDomain calls by using [OnCodeUnloading] for domain exception handling on Unity 6000.5+
+* Fixed compilation errors when OpenXR was present in Unity projects targeting non-XR supported platforms.
+* Fixed a problem with feature settings window so that it is no longer cleared after a domain reload.
+* Fixed a problem with feature validation so that all features are refreshed when we first gather validation rules.
+* Fixed a problem with OpenXR API Layers so that we now set the correct path when running on Windows Standalone build.
+* Fixed modification of the OpenXR Package Settings asset every time a project was re-opened in the Unity Editor. ([UUM-138181](https://issuetracker.unity3d.com/product/unity/issues/guid/UUM-138181))
+
+## [1.17.0-pre.2] - 2026-03-03
+
+### Added
+
+* Added the following members to the [OpenXR native API](xref:openxr-native-api):
+  * `OpenXRNativeApi.xrUnpersistSpatialEntityAsyncEXT(XrSpatialPersistenceContextEXT, XrUuid, out XrFutureEXT)`
+* Added support for the `XR_ANDROID_mouse_interaction` extension, enabling mouse and trackpad devices to provide 3D pointer ray interactions in Android XR applications.
+* Added support for `OpenXR API Layers`, providing a new `ApiLayersFeature`, a public api, and editor ui for users to leverage.
+* Added tooltips and documentation links to some OpenXR settings and features.
+* Added Quad Views option for Foveated Rendering.
+* Added `OpenXRLayerUtility.RemoveActiveLayer` so ILayerHandler implementations can remove composition layers from the native list of active layers that were cached this frame.
+* Added analytics to track usage of additive APIs.
+* Added support for `XR_ANDROID_enumerate_system_extension_properties` to query whether the current
+  system configuration supports a particular extension via `OpenXRRuntime.IsSystemExtensionEnabled`.
+* Added validation rule to check that when the **Quad Views** option for **Foveated Rendering** is enabled, the OpenXR **Render Mode** is set to **Single Pass Instanced \ Multi-view**.
+* Added a scroll view to the OpenXR Feature Settings editor window so that content remains accessible when it exceeds the visible area.
+
+### Changed
+
+* Changed OpenXR loader version to 1.1.54.
+* Changed the device layout for the D-Pad Interaction feature from `DPad` to `XRDPad` to align with XR naming conventions. This fixes instances where control layouts would overwrite each other due to naming conflicts. Existing Input Action bindings to `<DPad>` need to update to use the new `<XRDPad>` path.
+* Changed the access level of `OpenXRInteractionFeature.OpenXRLoaderEnabledForSelectedBuildTarget` so that custom OpenXRInteractionFeature implementations can check whether a specific OpenXR loader is enabled.
+* Single Pass Instanced rendering uses two render passes with two render views each when Quad Views is enabled.
+* Moved the Foveated Rendering Api choice into the Foveated Rendering Feature Group.
+* Changed `XrVector3f` to add the `readonly` keyword to all instance methods, indicating that they don't mutate the struct.
+* Changed the documented `Preferred Graphics API` for runtimes that support DirectX to prefer DX12 instead of DX11.
+* Changed Composition Layer API documentation to reflect that a layer's ID is no longer generated by `GetInstanceID` in all Unity versions. Layer IDs are now generated by `CompositionLayerManager.TryGetLayerId`.
+
+### Removed
+
+* Removed OpenXR support for Universal Windows Platform.
+* Removed OpenXR support for Android x64 and Magic Leap 2.
+
+### Fixed
+
+* Fixed tracking origin to match the expected head position when an HMD recovers tracking or wakes up after the XR app starts. ([OXRB-520](https://issuetracker.unity3d.com/issues/valve-index-tracking-origin-is-incorrect-if-headset-isnt-tracking-on-startup-openxr-loader-plus-steamvr))
+* Fixed an issue that caused "Could not create a device error" when connecting a game pad device and XR is set up in the project.
+* Fixed interaction profile errors when adding OpenXR package after Meta Build Profile is switched to.
+* Fixed issues in samples where controllers would remain visible when tracking was lost.
+* Fixed a lifecycle bug for OpenXR Composition Layers. OpenXRLayerProvider now disposes itself and all registered ILayerHandler when the application is paused and when the OpenXR session ends.
+* Fixed an issue to use the correct versions of icons in light mode.
+* Fixed an issue where the Foveated Rendering Api choice gets overwritten by the MetaQuestFeature window.
+* Fixed unnecessary allocations in `OpenXRProjectionLayer`. ([UUM-135657](https://issuetracker.unity3d.com/product/unity/issues/guid/UUM-135657))
+* Fixed an issue for Oculus Foveation so it now checks if the `VK_EXT_fragment_density_map` extension is enumerable on the vulkan device before using the `XR_SWAPCHAIN_CREATE_FOVEATION_FRAGMENT_DENSITY_MAP_BIT_FB` extension.
+* Fixed an issue when importing OpenXR package so that it now checks for existing features on the "OpenXR Package Settings" asset on disk and in memory.
+* Fixed an issue for the native function `ext_composition_layers_GetLayerAndroidSurfaceObject` so that it's entry point is still available when running outside of Android.
+
+## [1.17.0-pre.1] - 2025-12-16
+
+### Added
+
+* Expose `IsAdditive` and `AddAdditiveActions` APIs to allow external additive features to augment existing interaction profiles.
+* Added [new package sample](xref:mock-runtime-tests-sample) that demonstrates usage of the `MockOpenXREnvironment` testing APIs.
+* Added the following members to the [OpenXR native API](xref:openxr-native-api):
+  * `OpenXRNativeApi.xrCreateSpatialEntityFromIdEXT(XrSpatialContextEXT, XrSpatialEntityIdEXT, out XrSpatialEntityEXT)`
+  * `OpenXRNativeApi.xrCreateSpatialPersistenceContextAsyncEXT(XrSpatialPersistenceScopeEXT out XrFutureEXT)`
+* Added members to the `XrStructureType` enum. `XrStructureType` now contains all OpenXR values as of OpenXR version 1.1.53.
+* Added URP Compatibility to OpenXR Samples.
+* Added the `OpenXRFeatureBuildHooks.bootConfigEntryRequired` to always write a boot config entry, even when the feature is disabled.
+* Added support for the `XR_META_tile_properties_hint` extension. This extension is enabled automatically and optimizes performance for dynamic resolution and foveated rendering.
+
+### Changed
+
+* Changed the visibility mask to not create an occlusion mesh when using a 2022.3 editor to reduce memory footprint.
 * Changed wording of validation rule that checks for symmetric projection when using the Multiview Render Regions Optimizations Mode.
 * Changed OpenXR loader version to 1.1.53.
-* Changed the visibility mask to not create an occlusion mesh when using a 2022.3 editor to reduce memory footprint.
 
 ### Removed
 
 * Removed an unit test `PluginVersion` which was used internally to validate package version.
+* Removed verbose and redundant log message custom loader versions when browsing the OpenXR Settings view.
 
 ### Fixed
 
- * Fixed the OpenXR test "DuplicateSettingAssetTest" to communicate with asset database when swapping asset files.
- * Fixed an issue in OpenXR Runtime Debugger window to show correctly sized buttons. ([OXRB-682](https://issuetracker.unity3d.com/issues/folder-button-in-openxr-runtime-debugger-window-is-oversized))
- * Fixed a dependency issue by including AndroidJNI as a dependency. ([OXRB-696](https://jira.unity3d.com/browse/OXRB-696))
- * Fixed a crash when using eye tracked foveated rendering and sleeping/waking device by making sure primary swapchain reference was reset before applying foveation profile.
- * Fixed unreliable writing of `xr-meta-enabled` to boot.config by ensuring it is always set based on the actual feature state.
- * Fixed Bluetooth permissions being removed when building apps using the Meta Quest Feature. The permissions are now kept when required by Unity APIs or a plugin's manifest. For more information on Android permissions in Unity, refer to [Android App Manifest](https://docs.unity3d.com/6000.2/Documentation/Manual/android-manifest.html).
- * Fixed issue where project settings window would fail to render if an OpenXR Feature was removed while the editor was running. ([OXRB-715](https://jira.unity3d.com/browse/OXRB-715))
- * Fixed an error in Project Validation related to EntityId's in Unity 6000.4+.
+* Fixed an issue where CI builds for samples would include code that can only run with the Unity Test Runner.
+* Fixed the OpenXR test "DuplicateSettingAssetTest" to communicate with asset database when swapping asset files.
+* Fixed an issue where certain composition layers would lag behind the camera's pose by a frame in instances where the composition layers are direct children of the camera's transform in the scene hierarchy.
+* Fixed a crash when using eye tracked foveated rendering and sleeping/waking device by making sure primary swapchain reference was reset before applying foveation profile.
+* Fixed an issue in OpenXR Runtime Debugger window to show correctly sized buttons. ([OXRB-682](https://issuetracker.unity3d.com/issues/folder-button-in-openxr-runtime-debugger-window-is-oversized))
+* Fixed Bluetooth permissions being removed when building apps using the Meta Quest Feature. The permissions are now kept when required by Unity APIs or a plugin's manifest. For more information on Android permissions in Unity, refer to [Android App Manifest](https://docs.unity3d.com/6000.2/Documentation/Manual/android-manifest.html).
+* Fixed unreliable writing of `xr-meta-enabled` to boot.config by ensuring it is always set based on the actual feature state.
+* Fixed a dependency issue by including AndroidJNI as a dependency. ([OXRB-696](https://jira.unity3d.com/browse/OXRB-696))
+* Fixed the null exception in the Meshing and Intercept feature samples.
+* Fixed issue where project settings window would fail to render if an OpenXR Feature was removed while the editor was running. ([OXRB-715](https://jira.unity3d.com/browse/OXRB-715))
+* Fixed an error in Project Validation related to EntityId's in Unity 6000.4+.
+* Fixed the OpenXR Native API to prevent the possibility of unexpected quits when you call APIs that require a valid OpenXR session but none exists.
+* Fixed the XRInput Controller Sample to allow the right controller to display even if the left isn't connected.
+* Fixed an issue where a validation rule only meant for Android was seen on Standalone platform.
+* Fixed Android build exception when Meta Quest Pro interaction profile enabled and an OpenXR feature created without OpenXRExtensionStrings attribute.
+* Fixed an edge case where the OpenXR Plugin would throw an error when choosing a custom OpenXR loader based on its feature's OpenXR specification version.
+* Fixed Mono-API deprecation warning for AppDomain.UnhandledException calls  by disabling their warnings until replacement API is public.
+* Fixed an issue that caused validation rules to not be checked for newly enabled features until the editor was restarted.
 
 ## [1.16.0] - 2025-10-15
 
@@ -188,7 +447,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 * Added `OpenXREditorSettings.VulkanOffscreenSwapchainNoMainDisplay` property to request at startup to use offscreen rendering for devices that require it. The setting can be enabled through the Project settings UI and build code. This setting should be disabled for handheld platforms.
 * Added Meta Quest input profile features when switching to Meta Quest Build Profile.
 * Added `Use OpenXR Predicted Time` UI setting to enable OpenXR time prediction which allows the hardware and runtime to set the display time prediction for the next frame instead of Unity.
-* Added a new OpenXrSetting, [LatencyOptimization](xref:project-configuration#latency-optimization) to allow developers to choose opt to prioritize rendering latency or input polling latency.
+* Added a new OpenXrSetting, [LatencyOptimization](xref:openxr-project-config#latency-optimization) to allow developers to choose to prioritize rendering latency or input polling latency.
 * Added optional project validation check for Link Time Optimization with Meta Quest.
 * Added `UnityXRDisplay::DestroyTexture` API so providers can access them to destroy textures created by `UnityXRDisplay::CreateTexture` API.
 * Added a validation rule for setting Latency Optimization to Prioritize Input Polling with Meta Quest Support enabled.

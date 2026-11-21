@@ -10,6 +10,8 @@ The Mock OpenXR Environment supports Standalone (Windows and MacOS) and Android.
 > [!IMPORTANT]
 > The  Mock OpenXR Environment feature cannot be used as an interactive replacement for a physical XR device for prototyping and Play mode testing. For these cases, its recommended to use a plugin such as [Unity MockHMD](https://docs.unity3d.com/Packages/com.unity.xr.mock-hmd@1.4/manual/index.html), [Meta XR Simulator](https://developers.meta.com/horizon/documentation/unity/xrsim-intro/) or [Android XR Emulator](https://developer.android.com/develop/xr/jetpack-xr-sdk/studio-tools).
 
+The OpenXR plugin provides a sample test suite that can be used to learn the concepts introduced by the Mock OpenXR Environment API. You can also use it as a starting point for building tests that fit your needs. Please refer to the page [Mock Runtime Test Suite Sample](samples/mock-runtime-tests-sample.md) for more information.
+
 ## Initial setup and execution of a test case
 
 Before using the Mock OpenXR Environment in your tests, you need to set up your project's test assembly to reference the Mock OpenXR Environment assembly. In your test folder's Assembly Definition, add a reference to the `Unity.XR.OpenXR.TestTooling` assembly.
@@ -51,7 +53,7 @@ MyMockSettings.EnableFeature<MyCustomFeature>();
 MyMockSettings.RequestUseExtension("XR_CUSTOM_EXTENSION");
 ```
 
-After completing your test's setup, you can start the Mock Runtime with the [`MockOpenXREnvironment.Start`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironmentSettings.Start*) method. This method does the following:
+After completing your test's setup, you can start the Mock Runtime with the [`MockOpenXREnvironment.Start`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironment.Start) method. This method does the following:
 
 - Initializes the Unity OpenXR plugin
 - Loads all active features and its respective libraries
@@ -62,7 +64,7 @@ After completing your test's setup, you can start the Mock Runtime with the [`Mo
 MyMockEnvironment.Start();
 ```
 
-Once you have finished running your test case in the runtime, you can manually stop the runtime with the [`MockOpenXREnvironment.Stop`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironmentSettings.Stop*) method. You must stop the Mock OpenXR Environment instance in tests that share their mock environment with other test cases.
+Once you have finished running your test case in the runtime, you can manually stop the runtime with the [`MockOpenXREnvironment.Stop`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironment.Stop) method. You must stop the Mock OpenXR Environment instance in tests that share their mock environment with other test cases.
 You can stop and start the mock environment instance in the same test.
 
 ``` csharp
@@ -134,9 +136,13 @@ To set up mocked extension support, you need to do the following steps:
         return XrResult.Success;
     }
 
+    static readonly MyCustomExtensionFunction_Delegate s_MyFunctionInterceptor = MyFunctionInterceptor;
+
     // The function interceptor needs to be marshalled into a pointer that the Mock Runtime can use as a native function pointer
-    static unsafe IntPtr GetFunctionInterceptor() => Marshal.GetFunctionPointerForDelegate((MyCustomExtensionFunction_Delegate)MyFunctionInterceptor);
+    static unsafe IntPtr GetFunctionInterceptor() => Marshal.GetFunctionPointerForDelegate(s_MyFunctionInterceptor);
     ```
+
+    Keep the delegate in a `static readonly` field that outlives the native registration, because `Marshal.GetFunctionPointerForDelegate` does not keep its argument alive and the garbage collector can otherwise free the delegate while the Mock Runtime still holds the function pointer.
 
     > [!IMPORTANT]
     > Do not perform assertions directly inside a mocked function interceptor's code block. Assertions throw managed exceptions that the native code in Mock Runtime can't handle, potentially causing a crash. Instead, use static variables to store the internal state of your function interceptor, and then, in your test, execute the assertions.
@@ -242,8 +248,10 @@ public class MyMockFunctionInterceptorTest
         return XrResult.Success;
     }
 
+    static readonly MyCustomExtensionFunction_Delegate s_MyFunctionInterceptor = MyFunctionInterceptor;
+
     // Getter for marshaling the function pointer
-    static unsafe IntPtr GetFunctionInterceptor() => Marshal.GetFunctionPointerForDelegate((MyCustomExtensionFunction_Delegate)MyFunctionInterceptor);
+    static unsafe IntPtr GetFunctionInterceptor() => Marshal.GetFunctionPointerForDelegate(s_MyFunctionInterceptor);
 
     // Variable used to check if the XR function interceptor was called by native code
     static bool MyFunctionWasCalled = false;
@@ -301,11 +309,13 @@ static unsafe XrResult SysProperties_UserPresence_MockCallback(XrSystemPropertie
     return XrResult.Success;
 }
 
+static readonly GetSystemProperties_Delegate s_SysPropertiesUserPresenceMockCallback = SysProperties_UserPresence_MockCallback;
+
 // Getter for marshaling the function pointer
-static unsafe IntPtr GetSysProperties_UserPresence_MockCallback() => Marshal.GetFunctionPointerForDelegate((GetSystemProperties_Delegate)SysProperties_UserPresence_MockCallback);
+static unsafe IntPtr GetSysProperties_UserPresence_MockCallback() => Marshal.GetFunctionPointerForDelegate(s_SysPropertiesUserPresenceMockCallback);
 ```
 
-Then, during your test setup, you need to configure the Mock Runtime to use your desired system properties provider function with the [`MockOpenXREnvironment.SetSysPropertiesFunctionForXrStructureType`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXrEnvironment.SetSysPropertiesFunctionForXrStructureType*) method:
+Then, during your test setup, you need to configure the Mock Runtime to use your desired system properties provider function with the [`MockOpenXREnvironment.SetSysPropertiesFunctionForXrStructureType`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironment.SetSysPropertiesFunctionForXrStructureType(System.UInt32,System.IntPtr)) method:
 
 ``` csharp
 using var MyMockEnvironment = MockOpenXREnvironment.Create();
@@ -338,7 +348,9 @@ public class SystemPropertiesTest
         return XrResult.Success;
     }
 
-    static unsafe IntPtr GetSysProperties_UserPresence_MockCallback() => Marshal.GetFunctionPointerForDelegate((GetSystemProperties_Delegate)SysProperties_UserPresence_MockCallback);
+    static readonly GetSystemProperties_Delegate s_SysPropertiesUserPresenceMockCallback = SysProperties_UserPresence_MockCallback;
+
+    static unsafe IntPtr GetSysProperties_UserPresence_MockCallback() => Marshal.GetFunctionPointerForDelegate(s_SysPropertiesUserPresenceMockCallback);
 
     static uint s_NumTimesMockSysPropertiesCalled;
 
@@ -406,10 +418,10 @@ IEnumerator TestWithSystemPropertiesProvider()
 
 ## Queueing OpenXR events
 
-If your application needs to react to events sent from the OpenXR runtime, the Mock OpenXR Environment provides a mechanism for enqueuing the required events. Events must be sent after the Mock Runtime is running with the [`MockOpenXrEnvironment.Start`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXrEnvironment.Start*) method.
+If your application needs to react to events sent from the OpenXR runtime, the Mock OpenXR Environment provides a mechanism for enqueuing the required events. Events must be sent after the Mock Runtime is running with the [`MockOpenXREnvironment.Start`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironment.Start) method.
 
-1. The [`EnqueueMockEventData`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXrEnvironment.EnqueueMockEventData*) method allows you to enqueue native events into the Mock Runtime for processing. The event payload must be presented as native structure pointer, so when using a C# struct, you need to ensure that the struct binary layout exactly matches its corresponding native struct, and then marshal the managed structure to an unmanaged block of memory.
-2. The [`ProcessEventQueue`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXrEnvironment.ProcessEventQueue*) method lets you signal the Mock Runtime that it should send all the queued events to your XR app.
+1. The [`EnqueueMockEventData`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironment.EnqueueMockEventData(System.IntPtr)) method allows you to enqueue native events into the Mock Runtime for processing. The event payload must be presented as native structure pointer, so when using a C# struct, you need to ensure that the struct binary layout exactly matches its corresponding native struct, and then marshal the managed structure to an unmanaged block of memory.
+2. The [`ProcessEventQueue`](xref:UnityEngine.XR.OpenXR.TestTooling.MockOpenXREnvironment.ProcessEventQueue) method lets you signal the Mock Runtime that it should send all the queued events to your XR app.
 
 Here's an example on how to enqueue an event based on the OpenXR extension `XrEventDataUserPresenceChangedEXT`.
 

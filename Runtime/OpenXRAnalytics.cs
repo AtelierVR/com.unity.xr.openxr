@@ -6,6 +6,10 @@ using System.Linq;
 using UnityEditor;
 #endif
 
+#if LIFECYCLE_APIS_AVAILABLE
+using Unity.Scripting.LifecycleManagement;
+#endif
+
 #if UNITY_ANALYTICS && ENABLE_CLOUD_SERVICES_ANALYTICS
 using UnityEngine.Analytics;
 #endif //UNITY_ANALYTICS && ENABLE_CLOUD_SERVICES_ANALYTICS
@@ -20,13 +24,17 @@ namespace UnityEngine.XR.OpenXR
         private const string kEventInitialize = "openxr_initialize";
 
 #if ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
+#if LIFECYCLE_APIS_AVAILABLE
+        // Already re-initialized on demand by Initialize(); opt out so behavior matches older Unity versions.
+        [NoAutoStaticsCleanup]
+#endif
         private static bool s_Initialized = false;
 #endif //ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
 
 
         [Serializable]
         private struct InitializeEvent
-#if UNITY_2023_2_OR_NEWER && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
+#if UNITY_6000_0_OR_NEWER && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
             : IAnalytic.IData
 #endif //UNITY_2023_2_OR_NEWER && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
         {
@@ -41,7 +49,7 @@ namespace UnityEngine.XR.OpenXR
             public string[] failed_features;
         }
 
-#if UNITY_2023_2_OR_NEWER && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
+#if UNITY_6000_0_OR_NEWER && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
         [AnalyticInfo(eventName: kEventInitialize, vendorKey: kVendorKey, maxEventsPerHour: kMaxEventsPerHour, maxNumberOfElements: kMaxNumberOfElements)]
         private class XrInitializeAnalytic : IAnalytic
         {
@@ -92,7 +100,6 @@ namespace UnityEngine.XR.OpenXR
 #if UNITY_ANALYTICS && ENABLE_CLOUD_SERVICES_ANALYTICS
             if (!s_Initialized && !Initialize())
                 return;
-
             var data = CreateInitializeEvent(success);
 
 #if UNITY_EDITOR
@@ -105,6 +112,14 @@ namespace UnityEngine.XR.OpenXR
 
         private static InitializeEvent CreateInitializeEvent(bool success)
         {
+            OpenXRSettings settings =
+#if UNITY_EDITOR
+                // Get the currently active build target group, when not available use current runtime settings
+                OpenXRSettings.GetSettingsForBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget)) ?? OpenXRSettings.Instance;
+#else
+                // On device, the active instance is the runtime
+                OpenXRSettings.Instance;
+#endif
             return new InitializeEvent
             {
                 success = success,
@@ -118,19 +133,20 @@ namespace UnityEngine.XR.OpenXR
                 available_extensions = OpenXRRuntime.GetAvailableExtensions()
                     .Select(ext => $"{ext}_{OpenXRRuntime.GetExtensionVersion(ext)}")
                     .ToArray(),
-                enabled_features = OpenXRSettings.Instance.features
+                enabled_features = settings.features
                     .Where(f => f != null && f.enabled)
                     .Select(f => $"{f.GetType().FullName}_{f.version}").ToArray(),
-                failed_features = OpenXRSettings.Instance.features
+                failed_features = settings.features
                     .Where(f => f != null && f.failedInitialization)
                     .Select(f => $"{f.GetType().FullName}_{f.version}").ToArray()
             };
         }
 
+
 #if UNITY_EDITOR && ENABLE_CLOUD_SERVICES_ANALYTICS && UNITY_ANALYTICS
         private static void SendEditorAnalytics(InitializeEvent data)
         {
-#if UNITY_2023_2_OR_NEWER
+#if UNITY_6000_0_OR_NEWER
             EditorAnalytics.SendAnalytic(new XrInitializeAnalytic(data));
 #else
             EditorAnalytics.SendEventWithLimit(kEventInitialize, data);
