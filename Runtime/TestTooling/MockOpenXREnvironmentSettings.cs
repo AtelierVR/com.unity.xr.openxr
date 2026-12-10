@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -169,10 +170,14 @@ namespace UnityEngine.XR.OpenXR.TestTooling
             var loaderPath = Path.Combine(path, $"Test_{nameof(OpenXRLoader)}.asset");
             m_OpenXrLoader = GetOrCreateAsset<OpenXRLoader>(loaderPath);
 
+#if UNITY_7000_0_OR_NEWER
+            m_TestXrGeneralSettings?.Manager.TrySetLoaders(new List<XRLoader> { m_OpenXrLoader });
+#else
 #pragma warning disable CS0618
             m_TestXrGeneralSettings?.Manager.loaders.Clear();
             m_TestXrGeneralSettings?.Manager.loaders.Add(m_OpenXrLoader);
 #pragma warning restore CS0618
+#endif
 
             // Setup OpenXR Settings
             m_OpenXrSettings = ScriptableObject.CreateInstance<OpenXRSettings>();
