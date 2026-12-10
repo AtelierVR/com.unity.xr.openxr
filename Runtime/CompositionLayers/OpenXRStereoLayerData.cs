@@ -43,9 +43,12 @@ namespace UnityEngine.XR.OpenXR.CompositionLayers
             if (texturesExtension != null)
             {
 #if XR_COMPOSITION_LAYERS_2_5_OR_GREATER
-                if (texturesExtension.TargetEye == TexturesExtension.TargetEyeEnum.Left)
+                int targetEye = (int)texturesExtension.TargetEye;
+                int leftEye = (int)TexturesExtension.TargetEyeEnum.Individual + 1;
+                int rightEye = leftEye + 1;
+                if (targetEye == leftEye)
                     return XrEyeVisibility.Left;
-                if (texturesExtension.TargetEye == TexturesExtension.TargetEyeEnum.Right)
+                if (targetEye == rightEye)
                     return XrEyeVisibility.Right;
 #endif
             }
