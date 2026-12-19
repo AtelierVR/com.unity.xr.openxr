@@ -668,27 +668,67 @@ namespace UnityEngine.XR.OpenXR.Features
                 if (feature == null || !feature.enabled)
                     continue;
 
-                switch (e)
+                try
                 {
-                    case LoaderEvent.SubsystemCreate:
-                        feature.OnSubsystemCreate();
-                        break;
-                    case LoaderEvent.SubsystemDestroy:
-                        feature.OnSubsystemDestroy();
-                        break;
-                    case LoaderEvent.SubsystemStart:
-                        feature.OnSubsystemStart();
-                        break;
-                    case LoaderEvent.SubsystemStop:
-                        feature.OnSubsystemStop();
-                        break;
+                    switch (e)
+                    {
+                        case LoaderEvent.SubsystemCreate:
+                            feature.OnSubsystemCreate();
+                            break;
+                        case LoaderEvent.SubsystemDestroy:
+                            feature.OnSubsystemDestroy();
+                            break;
+                        case LoaderEvent.SubsystemStart:
+                            feature.OnSubsystemStart();
+                            break;
+                        case LoaderEvent.SubsystemStop:
+                            feature.OnSubsystemStop();
+                            break;
 
-                    default:
-                        throw new ArgumentOutOfRangeException(nameof(e), e, null);
+                        default:
+                            throw new ArgumentOutOfRangeException(nameof(e), e, null);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DisableFeatureAfterFailure(feature, ex);
                 }
             }
 
             return true;
+        }
+
+        private static bool IsMissingNativeLibrary(Exception e)
+        {
+            for (var current = e; current != null; current = current.InnerException)
+            {
+                if (current is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static Exception MissingNativeLibraryException(Exception e)
+        {
+            for (var current = e; current != null; current = current.InnerException)
+            {
+                if (current is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+                    return current;
+            }
+
+            return e;
+        }
+
+        private static void DisableFeatureAfterFailure(OpenXRFeature feature, Exception e)
+        {
+            feature.failedInitialization = true;
+            requiredFeatureFailed |= feature.required;
+            var name = string.IsNullOrEmpty(feature.nameUi) ? feature.featureIdInternal : feature.nameUi;
+            var detail = IsMissingNativeLibrary(e)
+                ? $"cannot load its native library on this platform: {MissingNativeLibraryException(e).Message}"
+                : $"failed to initialize: {e.GetType().Name}: {e.Message}";
+            Debug.LogWarning($"OpenXR feature '{name}' ({feature.featureIdInternal}) is disabled ({detail})");
         }
 
         // Must be kept in sync with unity_type.h ScriptEvents
@@ -736,55 +776,62 @@ namespace UnityEngine.XR.OpenXR.Features
                 if (feature == null || !feature.enabled)
                     continue;
 
-                switch (e)
+                try
                 {
-                    case NativeEvent.XrSetupConfigValues:
-                        feature.OnFormFactorChange(Internal_GetFormFactor());
-                        feature.OnEnvironmentBlendModeChange(Internal_GetEnvironmentBlendMode());
-                        feature.OnViewConfigurationTypeChange(Internal_GetViewConfigurationType());
-                        break;
+                    switch (e)
+                    {
+                        case NativeEvent.XrSetupConfigValues:
+                            feature.OnFormFactorChange(Internal_GetFormFactor());
+                            feature.OnEnvironmentBlendModeChange(Internal_GetEnvironmentBlendMode());
+                            feature.OnViewConfigurationTypeChange(Internal_GetViewConfigurationType());
+                            break;
 
-                    case NativeEvent.XrSystemIdChanged:
-                        feature.OnSystemChange(payload);
-                        break;
-                    case NativeEvent.XrInstanceChanged:
-                        feature.failedInitialization |= !feature.OnInstanceCreate(payload);
-                        requiredFeatureFailed |= (feature.required && feature.failedInitialization);
-                        break;
-                    case NativeEvent.XrExtensionsReady:
-                        feature.failedInitialization |= !feature.OnExtensionsReady(payload);
-                        break;
-                    case NativeEvent.XrSessionChanged:
-                        feature.OnSessionCreate(payload);
-                        break;
-                    case NativeEvent.XrBeginSession:
-                        feature.OnSessionBegin(payload);
-                        break;
-                    case NativeEvent.XrChangedSpaceApp:
-                        feature.OnAppSpaceChange(payload);
-                        break;
-                    case NativeEvent.XrSessionStateChanged:
-                        Internal_GetSessionState(out var oldState, out var newState);
-                        feature.OnSessionStateChange(oldState, newState);
-                        break;
-                    case NativeEvent.XrEndSession:
-                        feature.OnSessionEnd(payload);
-                        break;
-                    case NativeEvent.XrExiting:
-                        feature.OnSessionExiting(payload);
-                        break;
-                    case NativeEvent.XrDestroySession:
-                        feature.OnSessionDestroy(payload);
-                        break;
-                    case NativeEvent.XrDestroyInstance:
-                        feature.OnInstanceDestroy(payload);
-                        break;
-                    case NativeEvent.XrLossPending:
-                        feature.OnSessionLossPending(payload);
-                        break;
-                    case NativeEvent.XrInstanceLossPending:
-                        feature.OnInstanceLossPending(payload);
-                        break;
+                        case NativeEvent.XrSystemIdChanged:
+                            feature.OnSystemChange(payload);
+                            break;
+                        case NativeEvent.XrInstanceChanged:
+                            feature.failedInitialization |= !feature.OnInstanceCreate(payload);
+                            requiredFeatureFailed |= (feature.required && feature.failedInitialization);
+                            break;
+                        case NativeEvent.XrExtensionsReady:
+                            feature.failedInitialization |= !feature.OnExtensionsReady(payload);
+                            break;
+                        case NativeEvent.XrSessionChanged:
+                            feature.OnSessionCreate(payload);
+                            break;
+                        case NativeEvent.XrBeginSession:
+                            feature.OnSessionBegin(payload);
+                            break;
+                        case NativeEvent.XrChangedSpaceApp:
+                            feature.OnAppSpaceChange(payload);
+                            break;
+                        case NativeEvent.XrSessionStateChanged:
+                            Internal_GetSessionState(out var oldState, out var newState);
+                            feature.OnSessionStateChange(oldState, newState);
+                            break;
+                        case NativeEvent.XrEndSession:
+                            feature.OnSessionEnd(payload);
+                            break;
+                        case NativeEvent.XrExiting:
+                            feature.OnSessionExiting(payload);
+                            break;
+                        case NativeEvent.XrDestroySession:
+                            feature.OnSessionDestroy(payload);
+                            break;
+                        case NativeEvent.XrDestroyInstance:
+                            feature.OnInstanceDestroy(payload);
+                            break;
+                        case NativeEvent.XrLossPending:
+                            feature.OnSessionLossPending(payload);
+                            break;
+                        case NativeEvent.XrInstanceLossPending:
+                            feature.OnInstanceLossPending(payload);
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DisableFeatureAfterFailure(feature, ex);
                 }
             }
         }
@@ -817,7 +864,14 @@ namespace UnityEngine.XR.OpenXR.Features
                     if (feature == null || !feature.enabled)
                         continue;
 
-                    procAddr = feature.HookGetInstanceProcAddr(procAddr);
+                    try
+                    {
+                        procAddr = feature.HookGetInstanceProcAddr(procAddr);
+                    }
+                    catch (Exception e)
+                    {
+                        DisableFeatureAfterFailure(feature, e);
+                    }
                 }
             }
 
