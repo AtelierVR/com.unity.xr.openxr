@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using UnityEngine.Scripting;
@@ -563,7 +564,10 @@ namespace UnityEngine.XR.OpenXR
             // no loader for osx, use the mock by default
             loaderPath = $"../../MockRuntime/osx/{K_defaultOpenXRLoaderName}";
 #elif UNITY_EDITOR_LINUX
-            loaderPath = "../../../RuntimeLoaders/linux/x64/libopenxr_loader";
+            // Unity ships no Linux loader, so the path must point at the copy
+            // inside this package. A relative path is resolved against the
+            // editor binary and never matches, so build an absolute one.
+            loaderPath = GetLinuxLoaderPath();
 #endif
 
 #if UNITY_EDITOR && !UNITY_EDITOR_LINUX
@@ -579,6 +583,54 @@ namespace UnityEngine.XR.OpenXR
             Debug.Log($"Loading OpenXR loader library at path: {loaderPath}");
             return Internal_LoadOpenXRLibrary(StringToWCHAR_T(loaderPath));
         }
+
+#if UNITY_EDITOR_LINUX
+        /// <summary>
+        /// Absolute path of the bundled Linux loader.
+        ///
+        /// The package ships `RuntimeLoaders/linux/x64/libopenxr_loader.so`
+        /// (with the platform prefix the plugin loader appends). Resolving it
+        /// relative to the editor executable never matches, so this walks up
+        /// from the package directory instead.
+        /// </summary>
+        static string GetLinuxLoaderPath()
+        {
+            const string relative = "RuntimeLoaders/linux/x64/libopenxr_loader";
+
+            try
+            {
+                // Resolved by Unity for both embedded and registry packages.
+                var pkg = UnityEditor.PackageManager.PackageInfo.FindForAssembly(
+                    typeof(OpenXRLoader).Assembly);
+                if (pkg != null)
+                {
+                    var candidate = System.IO.Path.GetFullPath(
+                        System.IO.Path.Combine(pkg.resolvedPath, relative));
+                    if (System.IO.File.Exists(candidate + ".so"))
+                        return candidate;
+                }
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning($"Could not resolve the OpenXR package path: {e.Message}");
+            }
+
+            // Fallback: walk up from the project so a moved package still works.
+            var dir = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());
+            while (dir != null)
+            {
+                var candidate = System.IO.Path.Combine(dir.FullName,
+                    "Packages/com.unity.xr.openxr", relative);
+                if (System.IO.File.Exists(candidate + ".so"))
+                    return candidate;
+
+                // Also handle a package installed outside Packages/.
+                dir = dir.Parent;
+            }
+
+            return relative;
+        }
+#endif
 
         static string GetLoaderPath()
         {
