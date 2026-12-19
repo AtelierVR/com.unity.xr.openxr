@@ -1,0 +1,12 @@
+[package]
+name = "unityopenxr_timeline_layer"
+version = "0.1.0"
+edition = "2021"
+description = "Implicit Vulkan layer enabling VK_KHR_timeline_semaphore for SteamVR's OpenXR runtime."
+license = "Apache-2.0"
+
+[lib]
+# The loader manifest points at libVkLayer_unityopenxr_timeline.so.
+name = "VkLayer_unityopenxr_timeline"
+crate-type = ["cdylib"]
+

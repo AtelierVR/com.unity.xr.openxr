@@ -1,0 +1,39 @@
+[package]
+name = "unity_openxr_shim"
+version = "0.1.0"
+edition = "2021"
+description = "Native OpenXR shim for Unity's libUnityOpenXR on platforms without an official loader (currently Linux x64)."
+license = "Apache-2.0"
+
+[lib]
+# Unity P/Invokes "UnityOpenXR", so the produced filename must be
+# libUnityOpenXR.so -- keep the non-snake-case name on purpose.
+# `rlib` is also produced so integration tests can import the crate.
+name = "UnityOpenXR"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Raw OpenXR bindings generated from the Khronos registry.
+openxr = "0.22.0"
+libc = "0.2"
+log = "0.4"
+libloading = "0.8"
+
+[features]
+default = []
+# Verbose stderr diagnostics for loader search, session creation and frame
+# failures. Can also be enabled at runtime with UNITY_OPENXR_SHIM_DEBUG=1.
+debug = []
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+
+# Keep debug info out of the shipped .so (Unity doesn't need it).
+strip = "debuginfo"
+
+# The implicit Vulkan layer lives in the same package and builds alongside the
+# shim; install.sh installs both. It stays a separate cdylib because the Vulkan
+# loader loads it as an implicit layer.
+[workspace]
+members = ["vulkan_timeline_layer"]
