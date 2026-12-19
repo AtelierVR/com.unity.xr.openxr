@@ -4,7 +4,12 @@
     "libraryName": "UnityOpenXR",
     "displays": [
         {
-            "id": "OpenXR Display"
+            "id": "OpenXR Display",
+            "supportedMirrorBlitReservedModes": [
+                "leftEye",
+                "rightEye",
+                "sideBySide"
+            ]
         }
     ],
     "inputs": [

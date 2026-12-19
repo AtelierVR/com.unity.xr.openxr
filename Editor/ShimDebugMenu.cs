@@ -6,29 +6,29 @@ using System.Runtime.InteropServices;
 namespace UnityEditor.XR.OpenXR
 {
     /// <summary>
-    /// Editor menu for the Linux x64 OpenXR shim's diagnostics.
+    /// Editor menu for the native OpenXR shim's diagnostics.
     ///
     /// The shim writes its tracing to stderr, which is what this toggles. It is
-    /// the same switch as the <c>UNITY_OPENXR_LINUX_DEBUG</c> environment
+    /// the same switch as the <c>UNITY_OPENXR_SHIM_DEBUG</c> environment
     /// variable, but reachable without restarting the editor.
     /// </summary>
-    internal static class LinuxShimDebugMenu
+    internal static class ShimDebugMenu
     {
         const string k_Library = "UnityOpenXR";
-        const string k_PrefKey = "OpenXR.LinuxShim.DebugLogging";
-        const string k_MenuPath = "Tools/OpenXR (Linux)/Debug Logging";
+        const string k_PrefKey = "OpenXR.Shim.DebugLogging";
+        const string k_MenuPath = "Tools/OpenXR/Debug Logging";
 
-        [DllImport(k_Library, EntryPoint = "unity_openxr_linux_SetDebug")]
+        [DllImport(k_Library, EntryPoint = "unity_openxr_SetDebug")]
         static extern void SetDebug([MarshalAs(UnmanagedType.I1)] bool enabled);
 
-        [DllImport(k_Library, EntryPoint = "unity_openxr_linux_GetDebug")]
+        [DllImport(k_Library, EntryPoint = "unity_openxr_GetDebug")]
         [return: MarshalAs(UnmanagedType.U1)]
         static extern bool GetDebug();
 
         /// <summary>Value the user asked for; survives restarts through EditorPrefs.</summary>
         static bool Wanted => EditorPrefs.GetBool(k_PrefKey, false);
 
-        static bool IsLinuxEditor => Application.platform == RuntimePlatform.LinuxEditor;
+        static bool IsSupportedEditor => Application.platform == RuntimePlatform.LinuxEditor;
 
         /// <summary>
         /// Push the saved preference once, after the editor finished loading.
@@ -57,12 +57,12 @@ namespace UnityEditor.XR.OpenXR
 
             if (TrySetNative(next, out var error))
             {
-                Debug.Log($"[OpenXR Linux] Debug logging {(next ? "enabled" : "disabled")}. " +
+                Debug.Log($"[OpenXR Shim] Debug logging {(next ? "enabled" : "disabled")}. " +
                           "Native diagnostics are written to the editor's stderr.");
             }
             else
             {
-                Debug.LogWarning($"[OpenXR Linux] Debug logging set to {next} in preferences, " +
+                Debug.LogWarning($"[OpenXR Shim] Debug logging set to {next} in preferences, " +
                                  $"but the native shim is not reachable yet ({error}). " +
                                  "It will be applied when XR starts.");
             }
@@ -75,19 +75,19 @@ namespace UnityEditor.XR.OpenXR
         {
             // The tick reflects the preference, never the native state: the
             // native flag resets with the process, the preference does not.
-            Menu.SetChecked(k_MenuPath, IsLinuxEditor && Wanted);
-            return IsLinuxEditor;
+            Menu.SetChecked(k_MenuPath, IsSupportedEditor && Wanted);
+            return IsSupportedEditor;
         }
 
         /// <summary>Reports the preference, the live native state and the env var.</summary>
-        [MenuItem("Tools/OpenXR (Linux)/Debug Logging Status", false, 1201)]
+        [MenuItem("Tools/OpenXR/Debug Logging Status", false, 1201)]
         static void ReportStatus()
         {
             var nativeKnown = TryGetNative(out var native);
-            Debug.Log($"[OpenXR Linux] preference={Wanted}; " +
+            Debug.Log($"[OpenXR Shim] preference={Wanted}; " +
                       $"native={(nativeKnown ? native.ToString() : "unreachable")}; " +
-                      $"UNITY_OPENXR_LINUX_DEBUG=" +
-                      $"{System.Environment.GetEnvironmentVariable("UNITY_OPENXR_LINUX_DEBUG") ?? "(unset)"}");
+                      $"UNITY_OPENXR_SHIM_DEBUG=" +
+                      $"{System.Environment.GetEnvironmentVariable("UNITY_OPENXR_SHIM_DEBUG") ?? "(unset)"}");
         }
 
         static bool TrySetNative(bool enabled, out string error)
@@ -100,7 +100,7 @@ namespace UnityEditor.XR.OpenXR
             }
             catch (System.Exception e)
             {
-                // Library not loaded yet, or not a Linux build of the shim.
+                // Library not loaded yet, or not a build of the shim for this platform.
                 error = e.Message;
                 return false;
             }
