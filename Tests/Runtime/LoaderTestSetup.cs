@@ -68,10 +68,14 @@ namespace UnityEngine.XR.TestTooling
                 testManager = xrGeneralSettings?.Manager;
             }
 
+#if UNITY_7000_0_OR_NEWER
+            xrGeneralSettings?.Manager.TrySetLoaders(new System.Collections.Generic.List<XRLoader> { loader });
+#else
 #pragma warning disable CS0618
             xrGeneralSettings?.Manager.loaders.Clear();
             xrGeneralSettings?.Manager.loaders.Add(loader);
 #pragma warning restore CS0618
+#endif
 
             // Setup Settings
             var settingsPath = Path.Combine(path, $"Test_{typeof(TSettings).Name}.asset");
@@ -97,9 +101,13 @@ namespace UnityEngine.XR.TestTooling
 
             if (loader != null)
             {
+#if UNITY_7000_0_OR_NEWER
+                xrGeneralSettings.Manager.TryRemoveLoader(loader);
+#else
 #pragma warning disable CS0618
                 xrGeneralSettings.Manager.loaders.Remove(loader);
 #pragma warning restore CS0618
+#endif
             }
 
             EditorBuildSettings.RemoveConfigObject(settingsKey);

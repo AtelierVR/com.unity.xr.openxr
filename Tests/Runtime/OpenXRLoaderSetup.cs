@@ -107,9 +107,13 @@ namespace UnityEngine.XR.OpenXR.Tests
             }
         }
 
+#if UNITY_7000_0_OR_NEWER
+        public OpenXRLoader Loader => XRGeneralSettings.Instance?.Manager?.activeLoaders[0] as OpenXRLoader;
+#else
 #pragma warning disable CS0618
         public OpenXRLoader Loader => XRGeneralSettings.Instance?.Manager?.loaders[0] as OpenXRLoader;
 #pragma warning restore CS0618
+#endif
 
         public override void SetupTest()
         {
@@ -164,9 +168,13 @@ namespace UnityEngine.XR.OpenXR.Tests
             OpenXRRuntime.ClearEvents();
             OpenXRRestarter.Instance.ResetCallbacks();
 
+#if UNITY_7000_0_OR_NEWER
+            loader = XRGeneralSettings.Instance?.Manager?.activeLoaders[0] as OpenXRLoader;
+#else
 #pragma warning disable CS0618
             loader = XRGeneralSettings.Instance?.Manager?.loaders[0] as OpenXRLoader;
 #pragma warning restore CS0618
+#endif
 
 #if UNITY_EDITOR && OPENXR_USE_KHRONOS_LOADER
             var features = FeatureHelpersInternal.GetAllFeatureInfo(BuildTargetGroup.Standalone);
